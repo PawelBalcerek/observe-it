@@ -63,6 +63,10 @@ export default defineConfig({
               link: '/guides/distributed-tracing',
             },
             {
+              text: 'Frontend Observability & Browser Traffic',
+              link: '/guides/frontend-observability',
+            },
+            {
               text: 'Checkout Scenarios & Dashboards Walkthrough',
               link: '/guides/exploring-telemetry',
             },
@@ -123,6 +127,14 @@ export default defineConfig({
             {
               text: '0013: Traces-Only Data Prepper & APM Service Map',
               link: '/adr/0013-data-prepper-apm-trace-fanout-and-service-map',
+            },
+            {
+              text: '0014: Storefront Browser Telemetry & Same-Origin Proxy',
+              link: '/adr/0014-storefront-browser-telemetry-and-same-origin-proxy',
+            },
+            {
+              text: '0015: Coexisting Uninstrumented Browser Traffic Generator',
+              link: '/adr/0015-coexisting-uninstrumented-browser-traffic-generator',
             },
           ],
         },
