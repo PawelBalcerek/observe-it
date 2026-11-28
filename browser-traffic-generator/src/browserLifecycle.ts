@@ -21,6 +21,7 @@ interface BrowserSessionManagerOptions {
   readonly launcher: BrowserLauncher;
   readonly recycleAfterJourneys: number;
   readonly actionTimeoutMs: number;
+  readonly flushDelayMs?: number;
 }
 
 interface BrowserSessionManager {
@@ -32,10 +33,17 @@ interface BrowserSessionManager {
 }
 
 const HEADER_CHECKOUT_SCENARIO = "X-Checkout-Scenario";
+const DEFAULT_FLUSH_DELAY_MS = 600;
+
+const delay = (ms: number): Promise<void> =>
+  new Promise((resolve): void => {
+    setTimeout(resolve, ms);
+  });
 
 export const createBrowserSessionManager = (
   options: BrowserSessionManagerOptions,
 ): BrowserSessionManager => {
+  const flushDelayMs = options.flushDelayMs ?? DEFAULT_FLUSH_DELAY_MS;
   let activeBrowser: ManagedBrowser | null = null;
   let journeysOnCurrentBrowser = 0;
 
@@ -73,11 +81,22 @@ export const createBrowserSessionManager = (
 
     const context = await browser.newContext(contextOptions);
     let contextCloseFailed = false;
+    let page: JourneyPage | undefined;
     try {
-      const page = await context.newPage();
+      page = await context.newPage();
       page.setDefaultTimeout(options.actionTimeoutMs);
       return await action(page);
     } finally {
+      if (page !== undefined) {
+        try {
+          await page.goto("about:blank");
+          if (flushDelayMs > 0) {
+            await delay(flushDelayMs);
+          }
+        } catch {
+          // Ignore pagehide flush navigation errors during teardown.
+        }
+      }
       try {
         await context.close();
       } catch {

@@ -30,39 +30,43 @@ export const CartPage: FC = () => {
     setIsSubmitting(true);
 
     try {
-      await withCheckoutStartSpan(async () => {
-        const lineItems = items.map((item) => ({
-          sku: item.product.sku,
-          quantity: item.quantity,
-          unitPrice: item.product.unitPrice,
-          currency: item.product.currency,
-        }));
+      const navigationTarget = await withCheckoutStartSpan(
+        async (): Promise<{ readonly path: string; readonly state?: OrderNavigationState }> => {
+          const lineItems = items.map((item) => ({
+            sku: item.product.sku,
+            quantity: item.quantity,
+            unitPrice: item.product.unitPrice,
+            currency: item.product.currency,
+          }));
 
-        const created = await createOrder(trimmedCustomerId, lineItems);
+          const created = await createOrder(trimmedCustomerId, lineItems);
 
-        try {
-          await reserveOrder(created.orderId);
-          clearCart();
-          navigate(`/checkout/${created.orderId}`);
-        } catch (error) {
-          if (error instanceof ApiError && error.status === 422) {
-            recordOrderFailureLog(
-              "WARN",
-              error.detail,
-              {
-                "order.id": created.orderId,
-                "http.response.status_code": error.status,
-              },
-              error,
-            );
-            clearCart();
-            const navState: OrderNavigationState = { failureDetail: error.detail };
-            navigate(`/orders/${created.orderId}`, { state: navState });
-            return;
+          try {
+            await reserveOrder(created.orderId);
+            return { path: `/checkout/${created.orderId}` };
+          } catch (error) {
+            if (error instanceof ApiError && error.status === 422) {
+              recordOrderFailureLog(
+                "WARN",
+                error.detail,
+                {
+                  "order.id": created.orderId,
+                  "http.response.status_code": error.status,
+                },
+                error,
+              );
+              const navState: OrderNavigationState = { failureDetail: error.detail };
+              return { path: `/orders/${created.orderId}`, state: navState };
+            }
+            throw error;
           }
-          throw error;
-        }
-      });
+        },
+      );
+      clearCart();
+      navigate(
+        navigationTarget.path,
+        navigationTarget.state ? { state: navigationTarget.state } : undefined,
+      );
     } catch (error) {
       setErrorMessage(
         error instanceof Error ? error.message : "Unable to start checkout. Please try again.",

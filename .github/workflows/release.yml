@@ -49,12 +49,20 @@ jobs:
             exit 1
           fi
 
-          COMPOSE_TAG="$(grep -E 'OBSERVE_IT_IMAGE_TAG:-' docker-compose.yml | head -n 1 | sed -E 's/.*OBSERVE_IT_IMAGE_TAG:-([0-9A-Za-z.-]+)\}.*/\1/')"
-          echo "docker-compose.yml default tag: ${COMPOSE_TAG}"
-          if [ "${VERSION}" != "${COMPOSE_TAG}" ]; then
-            echo "ERROR: Tag version (${VERSION}) does not match docker-compose.yml default image tag (${COMPOSE_TAG})."
+          COMPOSE_TAGS="$(grep -oE 'OBSERVE_IT_IMAGE_TAG:-[0-9A-Za-z.-]+' docker-compose.yml | sed 's/OBSERVE_IT_IMAGE_TAG:-//')"
+          UNIQUE_COMPOSE_TAGS="$(echo "${COMPOSE_TAGS}" | sort -u)"
+          echo "docker-compose.yml default tags: ${UNIQUE_COMPOSE_TAGS}"
+          if [ "${UNIQUE_COMPOSE_TAGS}" != "${VERSION}" ]; then
+            echo "ERROR: Tag version (${VERSION}) does not match all docker-compose.yml default image tags (${UNIQUE_COMPOSE_TAGS})."
             exit 1
           fi
+
+          for SERVICE in observed-app traffic-generator storefront browser-traffic-generator; do
+            if ! grep -Eq "/${SERVICE}:\\\$\{OBSERVE_IT_IMAGE_TAG:-${VERSION}\}" docker-compose.yml; then
+              echo "ERROR: docker-compose.yml is missing default image tag ${VERSION} for service ${SERVICE}."
+              exit 1
+            fi
+          done
 
           echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
 
@@ -75,6 +83,11 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: browser-traffic-generator/package.json
+
       - name: Set up Node.js 26
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -84,6 +97,12 @@ jobs:
 
       - name: Run Ktlint, Detekt, unit & integration tests
         run: ./gradlew check
+
+      - name: Run Storefront checks
+        run: make storefront-check
+
+      - name: Run Browser Traffic Generator checks
+        run: make browser-traffic-check
 
       - name: Run documentation lint & VitePress build
         run: make docs-build
@@ -120,6 +139,18 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
+      - name: Set up pnpm
+        if: matrix.arch == 'amd64'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: browser-traffic-generator/package.json
+
+      - name: Set up Node.js 26
+        if: matrix.arch == 'amd64'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -127,12 +158,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build native container images via bootBuildImage
-        run: ./gradlew bootBuildImage
-
-      - name: Run Ktlint, Detekt, unit & integration tests before starting containers (amd64 only)
-        if: matrix.arch == 'amd64'
-        run: ./gradlew check
+      - name: Build native container images
+        run: make build
 
       - name: Start Docker Compose topology (amd64 only)
         if: matrix.arch == 'amd64'
@@ -152,7 +179,7 @@ jobs:
           SHORT_SHA="$(echo "${GITHUB_SHA}" | cut -c1-7)"
           IMAGE_PREFIX="ghcr.io/pawelbalcerek/observe-it"
 
-          for SERVICE in observed-app traffic-generator; do
+          for SERVICE in observed-app traffic-generator storefront browser-traffic-generator; do
             ARCH_TAG="sha-${SHORT_SHA}-${{ matrix.arch }}"
             docker tag "${IMAGE_PREFIX}/${SERVICE}:${VERSION}" "${IMAGE_PREFIX}/${SERVICE}:${ARCH_TAG}"
             docker push "${IMAGE_PREFIX}/${SERVICE}:${ARCH_TAG}"
@@ -185,7 +212,7 @@ jobs:
           SHORT_SHA="$(echo "${GITHUB_SHA}" | cut -c1-7)"
           IMAGE_PREFIX="ghcr.io/pawelbalcerek/observe-it"
 
-          for SERVICE in observed-app traffic-generator; do
+          for SERVICE in observed-app traffic-generator storefront browser-traffic-generator; do
             echo "==> Creating multi-arch image index for ${SERVICE}..."
             docker buildx imagetools create \
               --tag "${IMAGE_PREFIX}/${SERVICE}:${VERSION}" \
@@ -216,6 +243,20 @@ jobs:
           subject-digest: ${{ steps.merge.outputs.traffic-generator_digest }}
           push-to-registry: true
 
+      - name: Attest storefront build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/pawelbalcerek/observe-it/storefront
+          subject-digest: ${{ steps.merge.outputs.storefront_digest }}
+          push-to-registry: true
+
+      - name: Attest browser-traffic-generator build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/pawelbalcerek/observe-it/browser-traffic-generator
+          subject-digest: ${{ steps.merge.outputs.browser-traffic-generator_digest }}
+          push-to-registry: true
+
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -233,6 +274,8 @@ jobs:
           \`\`\`bash
           docker pull ${IMAGE_PREFIX}/observed-app:${VERSION}
           docker pull ${IMAGE_PREFIX}/traffic-generator:${VERSION}
+          docker pull ${IMAGE_PREFIX}/storefront:${VERSION}
+          docker pull ${IMAGE_PREFIX}/browser-traffic-generator:${VERSION}
           \`\`\`
 
           ### Run Dual-Mode Docker Compose
@@ -250,6 +293,8 @@ jobs:
           \`\`\`bash
           gh attestation verify oci://${IMAGE_PREFIX}/observed-app:${VERSION} --owner PawelBalcerek
           gh attestation verify oci://${IMAGE_PREFIX}/traffic-generator:${VERSION} --owner PawelBalcerek
+          gh attestation verify oci://${IMAGE_PREFIX}/storefront:${VERSION} --owner PawelBalcerek
+          gh attestation verify oci://${IMAGE_PREFIX}/browser-traffic-generator:${VERSION} --owner PawelBalcerek
           \`\`\`
           EOF
           )

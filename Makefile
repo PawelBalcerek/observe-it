@@ -6,6 +6,8 @@ OBSERVE_IT_IMAGE_TAG ?= $(shell sed -n 's/^version = "\(.*\)"/\1/p' build.gradle
 
 build:
 	./gradlew bootBuildImage
+	$(MAKE) storefront-build-image
+	$(MAKE) browser-traffic-build-image
 
 up: build
 	docker compose up -d
@@ -20,7 +22,10 @@ logs:
 	docker compose logs -f
 
 verify:
-	./gradlew check :e2e:e2eTest
+	./gradlew check
+	$(MAKE) storefront-check
+	$(MAKE) browser-traffic-check
+	./gradlew :e2e:e2eTest
 
 docs-dev:
 	$(MAKE) -C docs dev

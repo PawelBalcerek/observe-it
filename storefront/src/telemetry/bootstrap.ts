@@ -12,7 +12,12 @@ import { DocumentLoadInstrumentation } from "@opentelemetry/instrumentation-docu
 import { FetchInstrumentation } from "@opentelemetry/instrumentation-fetch";
 import { UserInteractionInstrumentation } from "@opentelemetry/instrumentation-user-interaction";
 import { browserDetector } from "@opentelemetry/opentelemetry-browser-detector";
-import { detectResources, type Resource, resourceFromAttributes } from "@opentelemetry/resources";
+import {
+  defaultResource,
+  detectResources,
+  type Resource,
+  resourceFromAttributes,
+} from "@opentelemetry/resources";
 import {
   BatchLogRecordProcessor,
   LoggerProvider,
@@ -58,11 +63,13 @@ const resolveServiceVersion = (override?: string): string => {
 };
 
 const createStorefrontResource = (serviceVersion?: string): Resource => {
-  const baseResource = resourceFromAttributes({
-    [ATTR_SERVICE_NAME]: TELEMETRY_CONFIG.serviceName,
-    [ATTR_SERVICE_VERSION]: resolveServiceVersion(serviceVersion),
-    "deployment.environment.name": TELEMETRY_CONFIG.deploymentEnvironment,
-  });
+  const baseResource = defaultResource().merge(
+    resourceFromAttributes({
+      [ATTR_SERVICE_NAME]: TELEMETRY_CONFIG.serviceName,
+      [ATTR_SERVICE_VERSION]: resolveServiceVersion(serviceVersion),
+      "deployment.environment.name": TELEMETRY_CONFIG.deploymentEnvironment,
+    }),
+  );
 
   const detectedResource = detectResources({ detectors: [browserDetector] });
   return baseResource.merge(detectedResource);
@@ -83,6 +90,7 @@ export const initTelemetry = (options: TelemetryBootstrapOptions = {}): Telemetr
     options.spanProcessor ??
     new BatchSpanProcessor({
       exporter: new OTLPTraceExporter({ url: TELEMETRY_CONFIG.otlp.tracesUrl }),
+      scheduledDelayMillis: TELEMETRY_CONFIG.otlp.batchScheduledDelayMs,
     });
   const tracerProvider = new TracerProvider({
     resource,
@@ -94,6 +102,7 @@ export const initTelemetry = (options: TelemetryBootstrapOptions = {}): Telemetr
     options.logRecordProcessor ??
     new BatchLogRecordProcessor({
       exporter: new OTLPLogExporter({ url: TELEMETRY_CONFIG.otlp.logsUrl }),
+      scheduledDelayMillis: TELEMETRY_CONFIG.otlp.batchScheduledDelayMs,
     });
   const loggerProvider = new LoggerProvider({
     resource,
@@ -122,8 +131,21 @@ export const initTelemetry = (options: TelemetryBootstrapOptions = {}): Telemetr
     recordUnhandledError(event.reason, "window.unhandledrejection");
   };
 
+  const flushTelemetry = (): void => {
+    void tracerProvider.forceFlush();
+    void loggerProvider.forceFlush();
+  };
+
+  const handleVisibilityChange = (): void => {
+    if (document.visibilityState === "hidden") {
+      flushTelemetry();
+    }
+  };
+
   window.addEventListener("error", handleWindowError);
   window.addEventListener("unhandledrejection", handleUnhandledRejection);
+  window.addEventListener("pagehide", flushTelemetry);
+  document.addEventListener("visibilitychange", handleVisibilityChange);
 
   if (options.enableWebVitals !== false) {
     registerWebVitals();
@@ -133,6 +155,8 @@ export const initTelemetry = (options: TelemetryBootstrapOptions = {}): Telemetr
     shutdown: async (): Promise<void> => {
       window.removeEventListener("error", handleWindowError);
       window.removeEventListener("unhandledrejection", handleUnhandledRejection);
+      window.removeEventListener("pagehide", flushTelemetry);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       unregisterInstrumentations();
       await Promise.all([tracerProvider.shutdown(), loggerProvider.shutdown()]);
       trace.disable();

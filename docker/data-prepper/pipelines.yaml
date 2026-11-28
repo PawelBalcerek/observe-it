@@ -29,6 +29,7 @@ traces-raw-pipeline:
       name: "otel-traces-pipeline"
   processor:
     - otel_traces:
+        trace_flush_interval: 10
   sink:
     - opensearch:
         hosts: ["http://opensearch:9200"]

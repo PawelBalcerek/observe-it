@@ -211,7 +211,10 @@ class LogsTelemetryE2eTest {
         LOGS_INDEX,
         mapOf(
             "bool" to mapOf(
-                "must" to listOf(mapOf("term" to mapOf("level" to severity))),
+                "must" to listOf(
+                    mapOf("term" to mapOf("level" to severity)),
+                    mapOf("terms" to mapOf("service" to listOf("observed-app", "traffic-generator"))),
+                ),
                 "must_not" to listOf(
                     mapOf("terms" to mapOf("attributes.checkout.scenario" to allowedScenarios)),
                 ),

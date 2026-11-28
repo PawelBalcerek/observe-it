@@ -152,7 +152,7 @@ services:
       - observe-it-net
 
   observed-app:
-    image: ${OBSERVE_IT_IMAGE_PREFIX:-ghcr.io/pawelbalcerek/observe-it}/observed-app:${OBSERVE_IT_IMAGE_TAG:-0.5.0}
+    image: ${OBSERVE_IT_IMAGE_PREFIX:-ghcr.io/pawelbalcerek/observe-it}/observed-app:${OBSERVE_IT_IMAGE_TAG:-0.6.0}
     container_name: observed-app
     pull_policy: ${OBSERVE_IT_PULL_POLICY:-missing}
     mem_limit: 512m
@@ -163,7 +163,7 @@ services:
       - BPL_JVM_THREAD_COUNT=50
       - OTEL_JAVAAGENT_ENABLED=true
       - OTEL_SERVICE_NAME=observed-app
-      - OTEL_RESOURCE_ATTRIBUTES=service.version=${OBSERVE_IT_IMAGE_TAG:-0.5.0},deployment.environment.name=local
+      - OTEL_RESOURCE_ATTRIBUTES=service.version=${OBSERVE_IT_IMAGE_TAG:-0.6.0},deployment.environment.name=local
       - OTEL_SEMCONV_STABILITY_OPT_IN=database
       - OTEL_INSTRUMENTATION_SPRING_DATA_ENABLED=false
       - OTEL_LOGS_EXPORTER=otlp
@@ -183,7 +183,7 @@ services:
       mongodb:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "/cnb/lifecycle/launcher", "--", "java", "-Dotel.javaagent.enabled=false", "-cp", "/workspace/BOOT-INF/classes:/workspace/BOOT-INF/lib/*", "com.observeit.observedapp.HealthCheck"]
+      test: ["CMD", "/layers/paketo-buildpacks_bellsoft-liberica/jre/bin/java", "-Xmx32m", "-XX:ReservedCodeCacheSize=16m", "-cp", "/workspace/BOOT-INF/classes:/workspace/BOOT-INF/lib/*", "com.observeit.observedapp.HealthCheck"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -192,7 +192,7 @@ services:
       - observe-it-net
 
   traffic-generator:
-    image: ${OBSERVE_IT_IMAGE_PREFIX:-ghcr.io/pawelbalcerek/observe-it}/traffic-generator:${OBSERVE_IT_IMAGE_TAG:-0.5.0}
+    image: ${OBSERVE_IT_IMAGE_PREFIX:-ghcr.io/pawelbalcerek/observe-it}/traffic-generator:${OBSERVE_IT_IMAGE_TAG:-0.6.0}
     container_name: traffic-generator
     pull_policy: ${OBSERVE_IT_PULL_POLICY:-missing}
     mem_limit: 512m
@@ -203,7 +203,7 @@ services:
       - BPL_JVM_THREAD_COUNT=50
       - OTEL_JAVAAGENT_ENABLED=true
       - OTEL_SERVICE_NAME=traffic-generator
-      - OTEL_RESOURCE_ATTRIBUTES=service.version=${OBSERVE_IT_IMAGE_TAG:-0.5.0},deployment.environment.name=local
+      - OTEL_RESOURCE_ATTRIBUTES=service.version=${OBSERVE_IT_IMAGE_TAG:-0.6.0},deployment.environment.name=local
       - OTEL_LOGS_EXPORTER=otlp
       - OTEL_TRACES_EXPORTER=otlp
       - OTEL_BSP_SCHEDULE_DELAY=1000
@@ -221,11 +221,57 @@ services:
       observed-app:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "/cnb/lifecycle/launcher", "--", "java", "-Dotel.javaagent.enabled=false", "-cp", "/workspace/BOOT-INF/classes:/workspace/BOOT-INF/lib/*", "com.observeit.trafficgenerator.HealthCheck"]
+      test: ["CMD", "/layers/paketo-buildpacks_bellsoft-liberica/jre/bin/java", "-Xmx32m", "-XX:ReservedCodeCacheSize=16m", "-cp", "/workspace/BOOT-INF/classes:/workspace/BOOT-INF/lib/*", "com.observeit.trafficgenerator.HealthCheck"]
       interval: 10s
       timeout: 5s
       retries: 12
       start_period: 20s
+    networks:
+      - observe-it-net
+
+  storefront:
+    image: ${OBSERVE_IT_IMAGE_PREFIX:-ghcr.io/pawelbalcerek/observe-it}/storefront:${OBSERVE_IT_IMAGE_TAG:-0.6.0}
+    container_name: storefront
+    pull_policy: ${OBSERVE_IT_PULL_POLICY:-missing}
+    mem_limit: 64m
+    ports:
+      - "127.0.0.1:3000:8080"
+    depends_on:
+      observed-app:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - observe-it-net
+
+  browser-traffic-generator:
+    image: ${OBSERVE_IT_IMAGE_PREFIX:-ghcr.io/pawelbalcerek/observe-it}/browser-traffic-generator:${OBSERVE_IT_IMAGE_TAG:-0.6.0}
+    container_name: browser-traffic-generator
+    pull_policy: ${OBSERVE_IT_PULL_POLICY:-missing}
+    mem_limit: 768m
+    shm_size: 256m
+    init: true
+    ports:
+      - "127.0.0.1:8082:8082"
+    environment:
+      - STOREFRONT_BASE_URL=http://storefront:8080
+      - PORT=8082
+      - BROWSER_TRAFFIC_AUTO_START=${BROWSER_TRAFFIC_AUTO_START:-true}
+    depends_on:
+      storefront:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8082/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
     networks:
       - observe-it-net
 
