@@ -6,6 +6,7 @@ export const TELEMETRY_CONFIG = {
     tracesUrl: "/otlp/v1/traces",
     logsUrl: "/otlp/v1/logs",
     ignoreUrlPattern: /\/otlp\//,
+    batchScheduledDelayMs: 500,
   },
   instrumentation: {
     userInteractionEvents: ["click", "submit"] as const,

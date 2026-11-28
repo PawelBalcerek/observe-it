@@ -52,30 +52,31 @@ export const CheckoutPage: FC = () => {
     setIsProcessing(true);
 
     try {
-      await withCheckoutCompleteSpan(async () => {
-        try {
-          await payOrder(activeOrderId, paymentMethod);
-          await shipOrder(activeOrderId, "STANDARD");
-          navigate(`/orders/${activeOrderId}`);
-        } catch (error) {
-          if (error instanceof ApiError && (error.status === 422 || error.status === 504)) {
-            recordOrderFailureLog(
-              error.status === 504 ? "ERROR" : "WARN",
-              error.detail,
-              {
-                "order.id": activeOrderId,
-                "payment.method": paymentMethod,
-                "http.response.status_code": error.status,
-              },
-              error,
-            );
-            const navState: OrderNavigationState = { failureDetail: error.detail };
-            navigate(`/orders/${activeOrderId}`, { state: navState });
-            return;
+      const navState = await withCheckoutCompleteSpan(
+        async (): Promise<OrderNavigationState | undefined> => {
+          try {
+            await payOrder(activeOrderId, paymentMethod);
+            await shipOrder(activeOrderId, "STANDARD");
+            return undefined;
+          } catch (error) {
+            if (error instanceof ApiError && (error.status === 422 || error.status === 504)) {
+              recordOrderFailureLog(
+                error.status === 504 ? "ERROR" : "WARN",
+                error.detail,
+                {
+                  "order.id": activeOrderId,
+                  "payment.method": paymentMethod,
+                  "http.response.status_code": error.status,
+                },
+                error,
+              );
+              return { failureDetail: error.detail };
+            }
+            throw error;
           }
-          throw error;
-        }
-      });
+        },
+      );
+      navigate(`/orders/${activeOrderId}`, navState ? { state: navState } : undefined);
     } catch (error) {
       setErrorMessage(
         error instanceof Error ? error.message : "Payment failed unexpectedly. Please try again.",

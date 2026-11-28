@@ -2,22 +2,29 @@ package com.observeit.e2e
 
 import com.observeit.e2e.config.E2eConfig
 import com.observeit.e2e.fixtures.E2eSuiteHarness.actuator
+import com.observeit.e2e.fixtures.E2eSuiteHarness.browserTrafficGenerator
 import com.observeit.e2e.fixtures.E2eSuiteHarness.dashboards
 import com.observeit.e2e.fixtures.E2eSuiteHarness.docker
 import com.observeit.e2e.fixtures.E2eSuiteHarness.ensureStackReady
+import com.observeit.e2e.fixtures.E2eSuiteHarness.storefront
 import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import org.junit.jupiter.api.Test
 
 class ContainerAndBootstrapE2eTest {
     @Test
-    fun `local and GHCR container images exist for observed-app and traffic-generator`() {
+    fun `local and GHCR container images exist for all 4 Observe-It services`() {
         // given
         val expectedImages = listOf(
             "observe-it/observed-app:${E2eConfig.imageTag}",
             "${E2eConfig.imagePrefix}/observed-app:${E2eConfig.imageTag}",
             "observe-it/traffic-generator:${E2eConfig.imageTag}",
             "${E2eConfig.imagePrefix}/traffic-generator:${E2eConfig.imageTag}",
+            "observe-it/storefront:${E2eConfig.imageTag}",
+            "${E2eConfig.imagePrefix}/storefront:${E2eConfig.imageTag}",
+            "observe-it/browser-traffic-generator:${E2eConfig.imageTag}",
+            "${E2eConfig.imagePrefix}/browser-traffic-generator:${E2eConfig.imageTag}",
         )
 
         // when
@@ -33,7 +40,7 @@ class ContainerAndBootstrapE2eTest {
     }
 
     @Test
-    fun `docker compose containers, bootstrap job, and service actuator endpoints are healthy`() {
+    fun `docker compose containers, bootstrap job, and service endpoints are healthy`() {
         // given
         ensureStackReady()
 
@@ -46,6 +53,11 @@ class ContainerAndBootstrapE2eTest {
         val collectorState = docker.containerStateStatus("otel-collector")
         val observedAppHealth = actuator.healthStatus(E2eConfig.OBSERVED_APP_BASE_URL)
         val trafficGeneratorHealth = actuator.healthStatus(E2eConfig.TRAFFIC_GENERATOR_BASE_URL)
+        val storefrontContainerHealth = docker.containerHealthStatus("storefront")
+        val storefrontHealthz = storefront.healthz()
+        val storefrontIndexHtml = storefront.indexHtml()
+        val browserTrafficContainerHealth = docker.containerHealthStatus("browser-traffic-generator")
+        val browserTrafficHealth = browserTrafficGenerator.healthStatus()
         val bootstrapState = docker.containerStateStatus("opensearch-bootstrap")
         val bootstrapExitCode = docker.containerExitCode("opensearch-bootstrap")
 
@@ -59,6 +71,11 @@ class ContainerAndBootstrapE2eTest {
             collectorState shouldBe "running"
             observedAppHealth shouldBe "UP"
             trafficGeneratorHealth shouldBe "UP"
+            storefrontContainerHealth shouldBe "healthy"
+            storefrontHealthz shouldBe "OK"
+            storefrontIndexHtml shouldContain "<div id=\"root\">"
+            browserTrafficContainerHealth shouldBe "healthy"
+            browserTrafficHealth shouldBe "UP"
             bootstrapState shouldBe "exited"
             bootstrapExitCode shouldBe 0
         }
@@ -86,6 +103,8 @@ class ContainerAndBootstrapE2eTest {
             "mongodb",
             "observed-app",
             "traffic-generator",
+            "storefront",
+            "browser-traffic-generator",
         )
     }
 }

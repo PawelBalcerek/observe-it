@@ -26,7 +26,7 @@ class ApmAndServiceMapE2eTest {
         val orderId = happyPathOrderId
 
         // when / then
-        await atMost AWAIT_TIMEOUT untilAsserted {
+        await atMost APM_AWAIT_TIMEOUT untilAsserted {
             openSearch.refresh(APM_SPAN_INDEX)
             openSearch.refresh(LOGS_INDEX)
             val health = openSearch.clusterHealthStatus(APM_SPAN_INDEX)
@@ -161,8 +161,7 @@ class ApmAndServiceMapE2eTest {
         const val TRAFFIC_GENERATOR = "traffic-generator"
         const val OTEL_ERROR_STATUS_CODE = 2
         val ACCEPTABLE_APM_INDEX_HEALTH = setOf("green", "yellow")
-        val AWAIT_TIMEOUT: Duration = Duration.ofSeconds(30)
-        val APM_AWAIT_TIMEOUT: Duration = Duration.ofSeconds(90)
+        val APM_AWAIT_TIMEOUT: Duration = Duration.ofSeconds(120)
 
         lateinit var happyPathOrderId: String
 

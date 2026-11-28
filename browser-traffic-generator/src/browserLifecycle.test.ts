@@ -14,6 +14,7 @@ const createTestSession = (overrides?: {
     launcher: harness.launcher,
     recycleAfterJourneys: overrides?.recycleAfterJourneys ?? 50,
     actionTimeoutMs: overrides?.actionTimeoutMs ?? 15000,
+    flushDelayMs: 0,
   });
   return { harness, manager };
 };

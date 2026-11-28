@@ -26,8 +26,8 @@ export const reportWebVital = (metric: Metric): void => {
 
 export const registerWebVitals = (): void => {
   onLCP(reportWebVital);
-  onCLS(reportWebVital);
-  onINP(reportWebVital);
+  onCLS(reportWebVital, { reportAllChanges: true });
+  onINP(reportWebVital, { reportAllChanges: true });
   onFCP(reportWebVital);
   onTTFB(reportWebVital);
 };

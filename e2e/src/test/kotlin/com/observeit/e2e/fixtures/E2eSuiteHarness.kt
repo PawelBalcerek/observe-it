@@ -14,6 +14,8 @@ object E2eSuiteHarness {
     private val http: HttpJsonClient = HttpJsonClient()
     val actuator: ActuatorClientFixture = ActuatorClientFixture(http)
     private val trafficGenerator: TrafficGeneratorClientFixture = TrafficGeneratorClientFixture(http)
+    val storefront: StorefrontClientFixture = StorefrontClientFixture(http)
+    val browserTrafficGenerator: BrowserTrafficGeneratorClientFixture = BrowserTrafficGeneratorClientFixture(http)
     val openSearch: OpenSearchClientFixture = OpenSearchClientFixture(http)
     val dashboards: DashboardsClientFixture = DashboardsClientFixture(http)
     val prometheus: PrometheusClientFixture = PrometheusClientFixture(http)
@@ -43,34 +45,33 @@ object E2eSuiteHarness {
 
     fun happyPathOrderId(): String = triggeredHappyPathOrderId
 
+    private val LONG_READINESS_TIMEOUT: Duration = Duration.ofSeconds(120)
+    private val SHORT_READINESS_TIMEOUT: Duration = Duration.ofSeconds(60)
+
     private fun awaitStackReadiness() {
-        await.ignoreExceptions() atMost Duration.ofSeconds(120) untilAsserted {
-            docker.containerHealthStatus("opensearch") shouldBe "healthy"
-        }
-        await.ignoreExceptions() atMost Duration.ofSeconds(120) untilAsserted {
-            dashboards.overallStatusState() shouldBe "green"
-        }
-        await.ignoreExceptions() atMost Duration.ofSeconds(60) untilAsserted {
-            docker.containerHealthStatus("prometheus") shouldBe "healthy"
-        }
-        await.ignoreExceptions() atMost Duration.ofSeconds(120) untilAsserted {
-            docker.containerHealthStatus("data-prepper") shouldBe "healthy"
-        }
-        await.ignoreExceptions() atMost Duration.ofSeconds(60) untilAsserted {
-            docker.containerStateStatus("otel-collector") shouldBe "running"
-        }
-        await.ignoreExceptions() atMost Duration.ofSeconds(120) untilAsserted {
-            actuator.healthStatus(E2eConfig.OBSERVED_APP_BASE_URL) shouldBe "UP"
-        }
-        await.ignoreExceptions() atMost Duration.ofSeconds(120) untilAsserted {
+        awaitReady(LONG_READINESS_TIMEOUT) { docker.containerHealthStatus("opensearch") shouldBe "healthy" }
+        awaitReady(LONG_READINESS_TIMEOUT) { dashboards.overallStatusState() shouldBe "green" }
+        awaitReady(SHORT_READINESS_TIMEOUT) { docker.containerHealthStatus("prometheus") shouldBe "healthy" }
+        awaitReady(LONG_READINESS_TIMEOUT) { docker.containerHealthStatus("data-prepper") shouldBe "healthy" }
+        awaitReady(SHORT_READINESS_TIMEOUT) { docker.containerStateStatus("otel-collector") shouldBe "running" }
+        awaitReady(LONG_READINESS_TIMEOUT) { actuator.healthStatus(E2eConfig.OBSERVED_APP_BASE_URL) shouldBe "UP" }
+        awaitReady(LONG_READINESS_TIMEOUT) {
             actuator.healthStatus(E2eConfig.TRAFFIC_GENERATOR_BASE_URL) shouldBe "UP"
         }
-        await.ignoreExceptions() atMost Duration.ofSeconds(120) untilAsserted {
+        awaitReady(SHORT_READINESS_TIMEOUT) { docker.containerHealthStatus("storefront") shouldBe "healthy" }
+        awaitReady(LONG_READINESS_TIMEOUT) {
+            docker.containerHealthStatus("browser-traffic-generator") shouldBe "healthy"
+        }
+        awaitReady(LONG_READINESS_TIMEOUT) {
             assertSoftly {
                 docker.containerStateStatus("opensearch-bootstrap") shouldBe "exited"
                 docker.containerExitCode("opensearch-bootstrap") shouldBe 0
             }
         }
+    }
+
+    private fun awaitReady(timeout: Duration, check: () -> Unit) {
+        await.ignoreExceptions() atMost timeout untilAsserted check
     }
 
     private fun triggerAllScenarios(): String {
