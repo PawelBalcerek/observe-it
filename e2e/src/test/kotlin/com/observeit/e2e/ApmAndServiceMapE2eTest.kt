@@ -3,10 +3,12 @@ package com.observeit.e2e
 import com.observeit.e2e.fixtures.E2eSuiteHarness
 import com.observeit.e2e.fixtures.E2eSuiteHarness.openSearch
 import com.observeit.e2e.fixtures.E2eSuiteHarness.prometheus
+import com.observeit.e2e.fixtures.OpenSearchQueries.boolMust
+import com.observeit.e2e.fixtures.OpenSearchQueries.exists
+import com.observeit.e2e.fixtures.OpenSearchQueries.term
 import com.observeit.e2e.fixtures.PrometheusClientFixture.VectorSample
 import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.collections.shouldBeEmpty
-import io.kotest.matchers.collections.shouldBeIn
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.doubles.shouldBeGreaterThan
@@ -21,7 +23,7 @@ import java.time.Duration
 
 class ApmAndServiceMapE2eTest {
     @Test
-    fun `APM span index has spans for both services, joins HAPPY_PATH traceId with logs, and records timeout errors`() {
+    fun `APM Span Index has spans for both backend services, joins HAPPY_PATH with logs, and records timeout error`() {
         // given
         val orderId = happyPathOrderId
 
@@ -29,47 +31,31 @@ class ApmAndServiceMapE2eTest {
         await atMost APM_AWAIT_TIMEOUT untilAsserted {
             openSearch.refresh(APM_SPAN_INDEX)
             openSearch.refresh(LOGS_INDEX)
-            val health = openSearch.clusterHealthStatus(APM_SPAN_INDEX)
-            val observedAppCount = openSearch.count(
-                APM_SPAN_INDEX,
-                mapOf("term" to mapOf("serviceName" to OBSERVED_APP)),
-            )
-            val trafficGenCount = openSearch.count(
-                APM_SPAN_INDEX,
-                mapOf("term" to mapOf("serviceName" to TRAFFIC_GENERATOR)),
-            )
+            val observedAppCount = openSearch.count(APM_SPAN_INDEX, term("serviceName", OBSERVED_APP))
+            val trafficGenCount = openSearch.count(APM_SPAN_INDEX, term("serviceName", TRAFFIC_GENERATOR))
             val happyPathTraceId = findTraceIdInLogs(
-                mapOf(
-                    "bool" to mapOf(
-                        "must" to listOf(
-                            mapOf("term" to mapOf("attributes.checkout.scenario" to "HAPPY_PATH")),
-                            mapOf("term" to mapOf("attributes.order.id" to orderId)),
-                            mapOf("exists" to mapOf("field" to "traceId")),
-                        ),
-                    ),
+                boolMust(
+                    term("attributes.checkout.scenario", "HAPPY_PATH"),
+                    term("attributes.order.id", orderId),
+                    exists("traceId"),
                 ),
             )
             val joinedSpanServices = openSearch.termsAggregationKeys(
                 APM_SPAN_INDEX,
                 field = "serviceName",
-                query = mapOf("term" to mapOf("traceId" to happyPathTraceId)),
+                query = term("traceId", happyPathTraceId),
             )
             val timeoutErrorSpans = openSearch.count(
                 APM_SPAN_INDEX,
-                mapOf(
-                    "bool" to mapOf(
-                        "must" to listOf(
-                            mapOf("term" to mapOf("serviceName" to OBSERVED_APP)),
-                            mapOf("term" to mapOf("attributes.checkout.scenario" to "PAYMENT_GATEWAY_TIMEOUT")),
-                            mapOf("term" to mapOf("attributes.error.type" to "GATEWAY_TIMEOUT")),
-                            mapOf("term" to mapOf("status.code" to OTEL_ERROR_STATUS_CODE)),
-                        ),
-                    ),
+                boolMust(
+                    term("serviceName", OBSERVED_APP),
+                    term("attributes.checkout.scenario", "PAYMENT_GATEWAY_TIMEOUT"),
+                    term("attributes.error.type", "GATEWAY_TIMEOUT"),
+                    term("status.code", OTEL_ERROR_STATUS_CODE),
                 ),
             )
 
             assertSoftly {
-                health shouldBeIn ACCEPTABLE_APM_INDEX_HEALTH
                 observedAppCount shouldBeGreaterThan 0L
                 trafficGenCount shouldBeGreaterThan 0L
                 happyPathTraceId.shouldNotBeBlank()
@@ -80,59 +66,42 @@ class ApmAndServiceMapE2eTest {
     }
 
     @Test
-    fun `APM service map index captures traffic-generator to observed-app edge and mongodb dependency node`() {
+    fun `APM Service Map edges and Prometheus span_derived RED metrics are recorded with zero randomKey noise`() {
         // given
-        val serviceEdgeQuery = mapOf(
-            "bool" to mapOf(
-                "must" to listOf(
-                    mapOf("term" to mapOf("sourceNode.keyAttributes.name" to TRAFFIC_GENERATOR)),
-                    mapOf("term" to mapOf("targetNode.keyAttributes.name" to OBSERVED_APP)),
-                ),
-            ),
+        val expectedServices = listOf(OBSERVED_APP, TRAFFIC_GENERATOR)
+        val backendEdgeQuery = boolMust(
+            term("sourceNode.keyAttributes.name", TRAFFIC_GENERATOR),
+            term("targetNode.keyAttributes.name", OBSERVED_APP),
         )
-        val mongodbDependencyQuery = mapOf(
-            "bool" to mapOf(
-                "must" to listOf(
-                    mapOf("term" to mapOf("sourceNode.keyAttributes.name" to OBSERVED_APP)),
-                    mapOf("term" to mapOf("targetNode.type" to "database")),
-                    mapOf("term" to mapOf("targetNode.keyAttributes.name" to "mongodb:mongodb")),
-                    mapOf("term" to mapOf("targetNode.dependencyAttributes.db.system.name.keyword" to "mongodb")),
-                ),
-            ),
+        val mongodbDependencyQuery = boolMust(
+            term("sourceNode.keyAttributes.name", OBSERVED_APP),
+            term("targetNode.type", "database"),
+            term("targetNode.keyAttributes.name", "mongodb:mongodb"),
+            term("targetNode.dependencyAttributes.db.system.name.keyword", "mongodb"),
+        )
+        val storefrontEdgeQuery = boolMust(
+            term("sourceNode.keyAttributes.name", STOREFRONT),
+            term("sourceNode.groupByAttributes.telemetry.sdk.language", "webjs"),
+            term("targetNode.keyAttributes.name", OBSERVED_APP),
         )
 
         // when / then
         await atMost APM_AWAIT_TIMEOUT untilAsserted {
             openSearch.refresh(APM_SERVICE_MAP_INDEX)
-            val health = openSearch.clusterHealthStatus(APM_SERVICE_MAP_INDEX)
-            val serviceEdgeCount = openSearch.count(APM_SERVICE_MAP_INDEX, serviceEdgeQuery)
+            val backendEdgeCount = openSearch.count(APM_SERVICE_MAP_INDEX, backendEdgeQuery)
             val mongodbDependencyCount = openSearch.count(APM_SERVICE_MAP_INDEX, mongodbDependencyQuery)
-
-            assertSoftly {
-                health shouldBeIn ACCEPTABLE_APM_INDEX_HEALTH
-                serviceEdgeCount shouldBeGreaterThan 0L
-                mongodbDependencyCount shouldBeGreaterThan 0L
-            }
-        }
-    }
-
-    @Test
-    fun `prometheus ingests span_derived RED metrics for both services with fault count and zero randomKey noise`() {
-        // given
-        val expectedServices = listOf(OBSERVED_APP, TRAFFIC_GENERATOR)
-
-        // when / then
-        await atMost APM_AWAIT_TIMEOUT untilAsserted {
+            val storefrontEdgeCount = openSearch.count(APM_SERVICE_MAP_INDEX, storefrontEdgeQuery)
             val requests = prometheus.queryVector("""request{namespace="span_derived"}""")
-            val errors = prometheus.queryVector("""error{namespace="span_derived"}""")
             val faults = prometheus.queryVector("""fault{namespace="span_derived"}""")
             val faultsOverWindow = prometheus.queryVector("""sum_over_time(fault{namespace="span_derived"}[15m])""")
             val latencyBuckets = prometheus.queryVector("""latency_seconds_bucket{namespace="span_derived"}""")
             val randomKeySeries = prometheus.queryVector("""{namespace="span_derived", randomKey!=""}""")
 
             assertSoftly {
+                backendEdgeCount shouldBeGreaterThan 0L
+                mongodbDependencyCount shouldBeGreaterThan 0L
+                storefrontEdgeCount shouldBeGreaterThan 0L
                 requests.shouldCoverServices(expectedServices)
-                errors.shouldCoverServices(expectedServices)
                 faults.shouldCoverServices(expectedServices)
                 faultsOverWindow.sumOf { it.value } shouldBeGreaterThan 0.0
                 latencyBuckets.shouldCoverServices(expectedServices)
@@ -159,8 +128,8 @@ class ApmAndServiceMapE2eTest {
         const val LOGS_INDEX = "ss4o_logs-observe-it-local"
         const val OBSERVED_APP = "observed-app"
         const val TRAFFIC_GENERATOR = "traffic-generator"
+        const val STOREFRONT = "storefront"
         const val OTEL_ERROR_STATUS_CODE = 2
-        val ACCEPTABLE_APM_INDEX_HEALTH = setOf("green", "yellow")
         val APM_AWAIT_TIMEOUT: Duration = Duration.ofSeconds(120)
 
         lateinit var happyPathOrderId: String

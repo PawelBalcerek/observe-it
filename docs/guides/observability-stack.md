@@ -140,7 +140,7 @@ continuous containers (**4.75 GB** hard ceiling):
 
 | Service                 | Container Name          | Host Port        | Memory Limit | Startup Condition / Role                                                        |
 | :---------------------- | :---------------------- | :--------------- | :----------- | :------------------------------------------------------------------------------ |
-| `opensearch`            | `opensearch`            | `:9200`          | `1g`         | Root telemetry store; healthcheck polls cluster green/yellow health             |
+| `opensearch`            | `opensearch`            | `:9200`          | `1536m`      | Root telemetry store; healthcheck polls cluster green/yellow health             |
 | `opensearch-dashboards` | `opensearch-dashboards` | `:5601`          | `512m`       | Visual UI & **Observability Workspace**; waits for `opensearch` healthy         |
 | `opensearch-bootstrap`  | `opensearch-bootstrap`  | None             | None         | One-shot init; waits for `opensearch`, `prometheus`, & Dashboards               |
 | `prometheus`            | `prometheus`            | `:9090`          | `256m`       | **Prometheus Metrics Store** (`prom/prometheus:v3.16.0`); `/-/healthy` probe    |

@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := up
-.PHONY: build up down reset logs verify docs-dev docs-dev-docker docs-build docs-build-docker docs-lint docs-lint-docker storefront-dev storefront-dev-docker storefront-check storefront-check-docker storefront-build-image browser-traffic-check browser-traffic-check-docker browser-traffic-build-image
+.PHONY: build up down reset logs e2e verify docs-dev docs-dev-docker docs-build docs-build-docker docs-lint docs-lint-docker storefront-dev storefront-dev-docker storefront-check storefront-check-docker storefront-build-image browser-traffic-check browser-traffic-check-docker browser-traffic-build-image
 
 OBSERVE_IT_IMAGE_PREFIX ?= ghcr.io/pawelbalcerek/observe-it
 OBSERVE_IT_IMAGE_TAG ?= $(shell sed -n 's/^version = "\(.*\)"/\1/p' build.gradle.kts)
@@ -21,11 +21,14 @@ reset:
 logs:
 	docker compose logs -f
 
+e2e:
+	./gradlew :e2e:e2eTest
+
 verify:
 	./gradlew check
 	$(MAKE) storefront-check
 	$(MAKE) browser-traffic-check
-	./gradlew :e2e:e2eTest
+	$(MAKE) e2e
 
 docs-dev:
 	$(MAKE) -C docs dev

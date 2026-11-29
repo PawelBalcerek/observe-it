@@ -19,20 +19,6 @@ class HttpJsonClient(
     fun getJson(url: String, headers: Map<String, String> = emptyMap()): JsonNode =
         mapper.readTree(getText(url, headers))
 
-    fun getJsonOrNull(url: String, headers: Map<String, String> = emptyMap()): JsonNode? {
-        val builder = HttpRequest.newBuilder()
-            .uri(URI.create(url))
-            .timeout(DEFAULT_REQUEST_TIMEOUT)
-            .GET()
-        headers.forEach { (key, value) -> builder.header(key, value) }
-        val response = httpClient.send(builder.build(), BodyHandlers.ofString())
-        if (response.statusCode() == 404) return null
-        check(response.statusCode() in 200..299) {
-            "HTTP GET $url failed with status ${response.statusCode()}: ${response.body()}"
-        }
-        return mapper.readTree(response.body())
-    }
-
     fun getText(url: String, headers: Map<String, String> = emptyMap()): String {
         val builder = HttpRequest.newBuilder()
             .uri(URI.create(url))

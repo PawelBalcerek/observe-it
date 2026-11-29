@@ -7,18 +7,6 @@ class OpenSearchClientFixture(
     private val http: HttpJsonClient,
     private val baseUrl: String = E2eConfig.OPENSEARCH_BASE_URL,
 ) {
-    fun indexTemplateExists(templateName: String): Boolean {
-        val response = http.getJsonOrNull("$baseUrl/_index_template/$templateName") ?: return false
-        return response.path("index_templates").size() > 0
-    }
-
-    fun ingestPipelineExists(pipelineName: String): Boolean {
-        val response = http.getJsonOrNull("$baseUrl/_ingest/pipeline/$pipelineName") ?: return false
-        return response.size() > 0
-    }
-
-    fun getSqlDatasource(name: String): JsonNode = http.getJson("$baseUrl/_plugins/_query/_datasources/$name")
-
     fun queryPromQlRange(
         datasourceName: String,
         promQl: String,
@@ -37,20 +25,6 @@ class OpenSearchClientFixture(
             val values = row.path(valueIndex).values().map { it.asDouble(0.0) }
             PromQlSeries(labels = labels, values = values)
         }
-    }
-
-    fun clusterHealthStatus(index: String): String =
-        http.getJson("$baseUrl/_cluster/health/$index").path("status").asString("")
-
-    fun indexSettings(index: String): IndexSettings {
-        val response = http.getJson("$baseUrl/$index/_settings")
-        val firstIndexSettings = response.properties().asSequence().firstOrNull()?.value
-            ?.path("settings")?.path("index")
-            ?: error("Missing index settings for $index")
-        return IndexSettings(
-            shards = firstIndexSettings.path("number_of_shards").asInt(-1),
-            replicas = firstIndexSettings.path("number_of_replicas").asInt(-1),
-        )
     }
 
     fun refresh(index: String) {
@@ -88,19 +62,6 @@ class OpenSearchClientFixture(
             .map { it.path("key").asString("") }
             .toSet()
     }
-
-    fun metricAggregationValue(index: String, metricName: String, aggType: String): Double {
-        val response = search(
-            index = index,
-            query = mapOf("term" to mapOf("name" to metricName)),
-            size = 0,
-            aggs = mapOf("val" to mapOf(aggType to mapOf("field" to "value"))),
-        )
-        val valueNode = response.path("aggregations").path("val").path("value")
-        return if (valueNode.isMissingNode || valueNode.isNull) 0.0 else valueNode.asDouble(0.0)
-    }
-
-    data class IndexSettings(val shards: Int, val replicas: Int)
 
     data class PromQlSeries(val labels: Map<String, String>, val values: List<Double>)
 }

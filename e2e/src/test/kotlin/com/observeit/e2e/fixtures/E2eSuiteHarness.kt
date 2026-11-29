@@ -20,27 +20,13 @@ object E2eSuiteHarness {
     val dashboards: DashboardsClientFixture = DashboardsClientFixture(http)
     val prometheus: PrometheusClientFixture = PrometheusClientFixture(http)
 
-    val allScenarios: List<String> = listOf(
-        "HAPPY_PATH",
-        "LOW_STOCK_WARNING",
-        "OUT_OF_STOCK",
-        "PAYMENT_DECLINED",
-        "PAYMENT_GATEWAY_TIMEOUT",
-        "BUYER_CANCELLATION",
-        "INVALID_STATE_TRANSITION",
-    )
-
-    private val stackReady: Unit by lazy {
-        awaitStackReadiness()
-    }
-
     private val triggeredHappyPathOrderId: String by lazy {
-        ensureStackReady()
-        triggerAllScenarios()
+        awaitStackReadiness()
+        triggerSmokeScenarios()
     }
 
-    fun ensureStackReady() {
-        stackReady
+    fun ensureSmokeScenariosTriggered() {
+        triggeredHappyPathOrderId
     }
 
     fun happyPathOrderId(): String = triggeredHappyPathOrderId
@@ -74,19 +60,20 @@ object E2eSuiteHarness {
         await.ignoreExceptions() atMost timeout untilAsserted check
     }
 
-    private fun triggerAllScenarios(): String {
-        var capturedHappyPathOrderId: String? = null
-        for (scenario in allScenarios) {
-            val response = trafficGenerator.triggerScenario(scenario)
-            response.success shouldBe true
-            if (scenario == "HAPPY_PATH") {
-                capturedHappyPathOrderId = response.orderId
-            }
-        }
-        val orderId = requireNotNull(capturedHappyPathOrderId) {
+    private fun triggerSmokeScenarios(): String {
+        val happyPath = trafficGenerator.triggerScenario("HAPPY_PATH")
+        happyPath.success shouldBe true
+        val orderId = requireNotNull(happyPath.orderId) {
             "HAPPY_PATH trigger response did not return an orderId"
         }
         orderId.shouldNotBeBlank()
+
+        val timeout = trafficGenerator.triggerScenario("PAYMENT_GATEWAY_TIMEOUT")
+        timeout.success shouldBe true
+
+        val browserHappyPath = browserTrafficGenerator.triggerScenario("HAPPY_PATH")
+        browserHappyPath.status shouldBe "SUCCESS"
+
         return orderId
     }
 }

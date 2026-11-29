@@ -89,6 +89,9 @@ export const createBrowserSessionManager = (
     } finally {
       if (page !== undefined) {
         try {
+          if (flushDelayMs > 0) {
+            await delay(flushDelayMs);
+          }
           await page.goto("about:blank");
           if (flushDelayMs > 0) {
             await delay(flushDelayMs);
