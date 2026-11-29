@@ -3,9 +3,6 @@ package com.observeit.e2e.fixtures
 import java.util.concurrent.TimeUnit.SECONDS
 
 class DockerClientFixture {
-    fun imageExists(imageReference: String): Boolean =
-        runCommand(listOf("docker", "image", "inspect", imageReference)).exitCode == 0
-
     fun containerHealthStatus(containerName: String): String = inspectFormat(containerName, "{{.State.Health.Status}}")
 
     fun containerStateStatus(containerName: String): String = inspectFormat(containerName, "{{.State.Status}}")

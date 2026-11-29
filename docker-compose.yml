@@ -18,7 +18,7 @@ services:
       nofile:
         soft: 65536
         hard: 65536
-    mem_limit: 1g
+    mem_limit: 1536m
     ports:
       - "127.0.0.1:9200:9200"
     volumes:
@@ -200,6 +200,7 @@ services:
       - "127.0.0.1:8081:8081"
     environment:
       - TRAFFIC_OBSERVED_APP_URL=http://observed-app:8080
+      - TRAFFIC_WORKERS_ENABLED=${TRAFFIC_WORKERS_ENABLED:-true}
       - BPL_JVM_THREAD_COUNT=50
       - OTEL_JAVAAGENT_ENABLED=true
       - OTEL_SERVICE_NAME=traffic-generator

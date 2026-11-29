@@ -27,11 +27,6 @@ class DashboardsClientFixture(
             .toSet()
     }
 
-    fun getSavedObject(workspaceId: String, type: String, id: String): JsonNode = http.getJson(
-        url = "$baseUrl/w/$workspaceId/api/saved_objects/$type/$id",
-        headers = XSRF_HEADERS,
-    )
-
     private companion object {
         val XSRF_HEADERS = mapOf("osd-xsrf" to "true")
     }

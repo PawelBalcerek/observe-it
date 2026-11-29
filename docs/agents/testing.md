@@ -52,14 +52,18 @@ Each Kotlin/JVM service module configures three test source sets via `convention
 
 - **End-to-End Verification (`e2e/src/test/kotlin`)**:
   - Standalone `:e2e` Gradle subproject (`conventions.kotlin`, zero project dependencies on `:observed-app` or
-    `:traffic-generator`) that treats the running Docker Compose stack as a black box via HTTP (`HttpClient`) and
-    Docker CLI (`ProcessBuilder`).
+    `:traffic-generator`) that acts as a thin cross-container pipeline smoke suite (~10 tests across 4 classes),
+    treating the running Docker Compose stack strictly as a black box via HTTP (`HttpClient`) and Docker CLI
+    (`ProcessBuilder`).
   - Default `:e2e:test` is disabled so `./gradlew check` does not require the full Docker Compose stack while still
     running Ktlint, Detekt, unit tests, Testcontainers integration tests, and the build-time `verifyOtelApiBoundary`
     runtime classpath check contributed by `conventions.opentelemetry`.
-  - Executed against the live topology via `./gradlew :e2e:e2eTest` (or `make verify`), using `E2eSuiteHarness` for
-    one-time readiness polling and 7-scenario triggering and Awaitility (`await atMost ... untilAsserted`) with
-    OpenSearch index refreshes (`/_refresh`).
+  - Executed against the live topology (started with `TRAFFIC_WORKERS_ENABLED=false` and
+    `BROWSER_TRAFFIC_AUTO_START=false` to disable background traffic loops during verification) via
+    `./gradlew :e2e:e2eTest` (or `make e2e`, and included in `make verify`), using `E2eSuiteHarness` for one-time
+    readiness polling and upfront 3-scenario triggering (backend `HAPPY_PATH`, backend `PAYMENT_GATEWAY_TIMEOUT`, and
+    browser `HAPPY_PATH`) so backend and Storefront traces share a single 60-second Data Prepper APM aggregation window,
+    alongside Awaitility (`await atMost ... untilAsserted`) with OpenSearch index refreshes (`/_refresh`).
 
 ## 2. Fakes over Mocks
 
