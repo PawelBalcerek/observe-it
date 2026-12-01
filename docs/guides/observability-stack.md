@@ -40,14 +40,16 @@ network batches, manages retry queues with exponential backoff, and routes norma
 
 ### In Observe-It
 
-Observe-It implements this decoupled pipeline locally using eight continuous runtime containers and one transient
-bootstrap container (nine containers total) declared in
+Observe-It implements this decoupled pipeline locally using ten continuous runtime containers and one transient
+bootstrap container (eleven containers total) declared in
 [`docker-compose.yml`](https://github.com/PawelBalcerek/observe-it/blob/main/docker-compose.yml):
 
-- `opensearch`: Distributed search and analytics datastore holding the **SS4O Log Index**, **SS4O Metrics Index**,
-  **SS4O Traces Index**, **APM Span Index**, and **APM Service Map Index** (`:9200`), configured with a static 24-char
-  local dev `plugins.query.datasources.encryption.masterkey` for OpenSearch SQL Prometheus datasources.
-- `opensearch-dashboards`: Browser-based interface (`:5601`) running with
+- `opensearch`: Distributed search and analytics datastore (`opensearchproject/opensearch:3.10.1`, `:9200`) holding the
+  **SS4O Log Index**, **SS4O Metrics Index**, **SS4O Traces Index**, **APM Span Index**, and **APM Service Map Index**,
+  configured with a static 24-char local dev `plugins.query.datasources.encryption.masterkey` for OpenSearch SQL
+  Prometheus datasources.
+- `opensearch-dashboards`: Browser-based interface (`opensearchproject/opensearch-dashboards:3.10.0`, `:5601`) running
+  with
   [`docker/opensearch-dashboards/observe-it.yml`](https://github.com/PawelBalcerek/observe-it/blob/main/docker/opensearch-dashboards/observe-it.yml)
   to enable the `observe-it` **Observability Workspace** (Explore Logs/Metrics/Traces, APM Services & Service Map, and
   classic Dashboards).
@@ -57,19 +59,26 @@ bootstrap container (nine containers total) declared in
 - `prometheus`: **Prometheus Metrics Store** (`prom/prometheus:v3.16.0`, `:9090`, `mem_limit: 256m`) ingesting
   cumulative OTLP metrics via `--web.enable-otlp-receiver` and Data Prepper RED metrics via
   `--web.enable-remote-write-receiver`, backed by the `prometheus-data` volume (`1d` / `256MB` retention).
-- `data-prepper`: Traces-only OpenSearch Data Prepper (`opensearchproject/data-prepper:2.17.0`, internal-only on
-  `observe-it-net`, `mem_limit: 768m` with `JAVA_OPTS="-Xms256m -Xmx384m"` and `1g` / `-Xms512m -Xmx512m` fallback)
-  producing the **APM Span Index** (`otel-v1-apm-span-*`), **APM Service Map Index** (`otel-v2-apm-service-map*`), and
-  `span_derived` RED metrics in Prometheus.
-- `otel-collector`: OpenTelemetry Collector Contrib container receiving OTLP over gRPC (`:4317`) and HTTP (`:4318`),
-  protecting memory limits, filtering health-probe noise, splitting metrics across Prometheus and OpenSearch, and
-  fanning traces out to OpenSearch and Data Prepper.
-- `mongodb`: Single-node MongoDB `8.0.38` datastore (`:27017`) persisting **Order** aggregates with 1-hour TTL retention
+- `data-prepper`: Traces-only OpenSearch Data Prepper (`opensearchproject/data-prepper:2.17.1`, internal-only on
+  `observe-it-net`, `mem_limit: 768m` with `JAVA_OPTS="-Xms256m -Xmx384m"`) producing the **APM Span Index**
+  (`otel-v1-apm-span-*`), **APM Service Map Index** (`otel-v2-apm-service-map*`), and `span_derived` RED metrics in
+  Prometheus.
+- `otel-collector`: OpenTelemetry Collector Contrib container (`otel/opentelemetry-collector-contrib:0.166.0`)
+  receiving OTLP over gRPC (`:4317`) and HTTP (`:4318`), protecting memory limits, filtering health-probe noise,
+  splitting metrics across Prometheus and OpenSearch, and fanning traces out to OpenSearch and Data Prepper.
+- `mongodb`: Single-node MongoDB `9.0.8` datastore (`:27017`) persisting **Order** aggregates with 1-hour TTL retention
   and a 0.25 GB WiredTiger cache (`mem_limit: 512m`).
 - `observed-app`: Kotlin/Spring Boot backend service (`:8080`) handling customer **Order** processing against MongoDB
   with zero-code instrumentation.
-- `traffic-generator`: Kotlin/Spring Boot companion service (`:8081`) continuously driving synthetic customer
+- `traffic-generator`: Kotlin/Spring Boot companion service (`:8081`) continuously driving synthetic direct-API
   **Checkout Scenario** paths against the **Observed App**.
+- `storefront`: React SPA served by an unprivileged Nginx container (`:3000` → `:8080`, `mem_limit: 64m`) that acts as
+  a same-origin reverse proxy for `/api/*` → `observed-app:8080` and `/otlp/*` → `otel-collector:4318` (stripping
+  `/otlp`), enabling zero-CORS W3C `traceparent` stitching and browser OTLP trace/log export (see
+  [Frontend Observability & Browser Traffic](./frontend-observability.md)).
+- `browser-traffic-generator`: Uninstrumented Node.js/TypeScript Playwright companion (`:8082`, `mem_limit: 768m`,
+  `shm_size: 256m`, `init: true`) driving headless `chromium-headless-shell` journeys against `http://storefront:8080`
+  so `storefront` telemetry populates automatically on startup.
 
 ## Container Topology & Deterministic Startup Ordering
 
@@ -106,53 +115,65 @@ flowchart TD
   PROM -->|"service_healthy"| DP
   PROM -->|"service_healthy"| OC["otel-collector (:4317, :4318)"]
   OSD -->|"service_started"| OSB
+  OSB -->|"service_completed_successfully"| DP
   OSB -->|"service_completed_successfully"| OC
   DP -->|"service_healthy"| OC
   MDB["mongodb (:27017)"] -->|"service_healthy"| OA["observed-app (:8080)"]
   OC -->|"service_started"| OA
   OC -->|"service_started"| TG["traffic-generator (:8081)"]
+  OC -->|"service_started"| SF["storefront (:3000 -> :8080)"]
   OA -->|"service_healthy"| TG
+  OA -->|"service_healthy"| SF
+  SF -->|"service_healthy"| BTG["browser-traffic-generator (:8082)"]
 ```
 
-The orchestration proceeds through five sequential stages:
+The orchestration proceeds through six sequential stages:
 
 1. **Storage initialization**: `opensearch`, `prometheus`, and `mongodb` boot in parallel. `opensearch` polls
    `http://localhost:9200/_cluster/health` until `green` or `yellow`, `prometheus` checks
    `http://localhost:9090/-/healthy`, and `mongodb` runs `mongosh --quiet --eval "db.adminCommand('ping').ok"`.
-2. **Dashboards, bootstrap, and Data Prepper launch**: Once `opensearch` reports `service_healthy`,
-   `opensearch-dashboards` starts. Once both `opensearch` and `prometheus` are `service_healthy`, `data-prepper` boots
-   (healthchecked on `http://localhost:4900/list`) and `opensearch-bootstrap` begins executing alongside
+2. **Dashboards & bootstrap launch**: Once `opensearch` reports `service_healthy`, `opensearch-dashboards` starts. Once
+   both `opensearch` and `prometheus` are `service_healthy`, `opensearch-bootstrap` begins executing alongside
    `opensearch-dashboards`.
 3. **Templates, pipelines, workspace & saved objects**: `opensearch-bootstrap` registers SS4O ingest pipelines and index
    templates, upserts the `observe_it_prometheus` OpenSearch SQL datasource, waits for `opensearch-dashboards`, creates
    the `observe-it` **Observability Workspace**, links the `observe-it-prometheus` `data-connection`, imports all
    workspace-scoped saved objects, upserts the **Traces → Logs** and **APM Config** `correlations`, and exits `0`
    (`restart: "no"`).
-4. **Collector activation**: `otel-collector` starts only after `opensearch-bootstrap` finishes with
-   `service_completed_successfully` and both `prometheus` and `data-prepper` report `service_healthy`, guaranteeing
-   every downstream store, template, and APM pipeline is ready before telemetry flows.
-5. **Application & traffic launch**: `observed-app` starts once `otel-collector` is listening and `mongodb` reports
-   `service_healthy`. Finally, `traffic-generator` waits for `observed-app` to achieve `service_healthy` readiness
-   before dispatching synthetic **Checkout Scenario** workloads.
+4. **Data Prepper & Collector activation**: `data-prepper` starts once `opensearch-bootstrap` finishes with
+   `service_completed_successfully` (alongside healthy `opensearch` and `prometheus`) and passes its healthcheck on
+   `http://localhost:4900/list`. `otel-collector` starts once `opensearch-bootstrap` has completed and both `prometheus`
+   and `data-prepper` report `service_healthy`, guaranteeing every downstream store, template, and APM pipeline is ready
+   before telemetry flows.
+5. **Backend, Storefront & API traffic launch**: `observed-app` starts once `otel-collector` is listening and `mongodb`
+   reports `service_healthy`. Once `observed-app` achieves `service_healthy` readiness, both `traffic-generator` and
+   `storefront` (Nginx same-origin reverse proxy healthchecked on `/healthz`) start in parallel.
+6. **Browser traffic launch**: `browser-traffic-generator` waits for `storefront` to report `service_healthy` before
+   launching headless Chromium journeys against `http://storefront:8080` and exposing its `:8082` HTTP control API.
 
-The entire local sandbox operates within a bounded memory footprint totaling **4.25 GB** baseline across eight
-continuous containers (**4.75 GB** hard ceiling):
+The entire local sandbox operates within a bounded memory footprint totaling **5.56 GB** (~**5.6 GB**) across ten
+continuous containers (plus `256m` shared memory `shm_size` for headless Chromium):
 
-| Service                 | Container Name          | Host Port        | Memory Limit | Startup Condition / Role                                                        |
-| :---------------------- | :---------------------- | :--------------- | :----------- | :------------------------------------------------------------------------------ |
-| `opensearch`            | `opensearch`            | `:9200`          | `1536m`      | Root telemetry store; healthcheck polls cluster green/yellow health             |
-| `opensearch-dashboards` | `opensearch-dashboards` | `:5601`          | `512m`       | Visual UI & **Observability Workspace**; waits for `opensearch` healthy         |
-| `opensearch-bootstrap`  | `opensearch-bootstrap`  | None             | None         | One-shot init; waits for `opensearch`, `prometheus`, & Dashboards               |
-| `prometheus`            | `prometheus`            | `:9090`          | `256m`       | **Prometheus Metrics Store** (`prom/prometheus:v3.16.0`); `/-/healthy` probe    |
-| `data-prepper`          | `data-prepper`          | None (internal)  | `768m`       | Traces-only APM & service map (`2.17.0`, `-Xmx384m`, `1g` fallback); `:4900`    |
-| `otel-collector`        | `otel-collector`        | None (internal)  | `256m`       | Dual-metrics & trace fan-out; waits for bootstrap, `prometheus`, `data-prepper` |
-| `mongodb`               | `mongodb`               | `:27017`         | `512m`       | Order datastore (`mongo:8.0.38`, `0.25 GB` WiredTiger cache); `ping` probe      |
-| `observed-app`          | `observed-app`          | `:8080`          | `512m`       | Backend order service; waits for `otel-collector` & `mongodb` healthy           |
-| `traffic-generator`     | `traffic-generator`     | `:8081`          | `512m`       | Workload runner; waits for `observed-app` `service_healthy`                     |
+| Service                     | Container Name              | Host Port       | Memory Limit | Startup Condition / Role                                                                  |
+| :-------------------------- | :-------------------------- | :-------------- | :----------- | :---------------------------------------------------------------------------------------- |
+| `opensearch`                | `opensearch`                | `:9200`         | `1536m`      | Root telemetry store (`3.10.1`); healthcheck polls cluster green/yellow health            |
+| `opensearch-dashboards`     | `opensearch-dashboards`     | `:5601`         | `512m`       | Visual UI & **Observability Workspace** (`3.10.0`); waits for `opensearch` healthy        |
+| `opensearch-bootstrap`      | `opensearch-bootstrap`      | None            | None         | One-shot init; waits for `opensearch`, `prometheus`, & Dashboards                         |
+| `prometheus`                | `prometheus`                | `:9090`         | `256m`       | **Prometheus Metrics Store** (`prom/prometheus:v3.16.0`); `/-/healthy` probe              |
+| `data-prepper`              | `data-prepper`              | None (internal) | `768m`       | Traces-only APM & service map (`2.17.1`, `-Xmx384m`); waits for bootstrap, OS, Prometheus |
+| `otel-collector`            | `otel-collector`            | None (internal) | `256m`       | Dual-metrics & trace fan-out (`0.166.0`); waits for bootstrap, `prometheus`, Data Prepper |
+| `mongodb`                   | `mongodb`                   | `:27017`        | `512m`       | Order datastore (`mongo:9.0.8`, `0.25 GB` WiredTiger cache); `ping` probe                 |
+| `observed-app`              | `observed-app`              | `:8080`         | `512m`       | Backend order service; waits for `otel-collector` & `mongodb` healthy                     |
+| `traffic-generator`         | `traffic-generator`         | `:8081`         | `512m`       | Direct-API workload runner; waits for `observed-app` `service_healthy`                    |
+| `storefront`                | `storefront`                | `:3000`         | `64m`        | React SPA + Nginx same-origin `/api/*` & `/otlp/*` proxy; waits for `observed-app`        |
+| `browser-traffic-generator` | `browser-traffic-generator` | `:8082`         | `768m`       | Uninstrumented Playwright runner (`shm_size: 256m`, `init: true`); waits for `storefront` |
 
-For detailed architectural rationale on out-of-process workload generation, MongoDB sizing, and TTL retention, see
-[ADR-0004: Out-of-Process Traffic Generator Service](../adr/0004-out-of-process-traffic-generator.md) and
-[ADR-0010: MongoDB Order Persistence, TTL Retention, and Testcontainers Integration Testing](../adr/0010-mongodb-order-persistence-and-ttl-retention.md).
+For detailed architectural rationale on out-of-process workload generation, MongoDB sizing, Nginx same-origin proxying,
+and coexisting browser traffic, see
+[ADR-0004](../adr/0004-out-of-process-traffic-generator.md),
+[ADR-0010](../adr/0010-mongodb-order-persistence-and-ttl-retention.md),
+[ADR-0014](../adr/0014-storefront-browser-telemetry-and-same-origin-proxy.md), and
+[ADR-0015](../adr/0015-coexisting-uninstrumented-browser-traffic-generator.md).
 
 ## Zero-Code OpenTelemetry Java Agent via Cloud Native Buildpacks
 
@@ -206,7 +227,7 @@ environment:
   - BPL_JVM_THREAD_COUNT=50
   - OTEL_JAVAAGENT_ENABLED=true
   - OTEL_SERVICE_NAME=observed-app
-  - OTEL_RESOURCE_ATTRIBUTES=service.version=${OBSERVE_IT_IMAGE_TAG:-0.5.0},deployment.environment.name=local
+  - OTEL_RESOURCE_ATTRIBUTES=service.version=${OBSERVE_IT_IMAGE_TAG:-0.6.0},deployment.environment.name=local
   - OTEL_SEMCONV_STABILITY_OPT_IN=database
   - OTEL_INSTRUMENTATION_SPRING_DATA_ENABLED=false
   - OTEL_LOGS_EXPORTER=otlp
@@ -341,7 +362,8 @@ service:
 The pipelines operate with specific safeguards and fan-out routes:
 
 - **Receiver ingress**: Receives OTLP log, metric, and trace streams over high-performance gRPC (`:4317`) from the
-  application Java Agents and exposes HTTP (`:4318`) for standard web hooks.
+  application Java Agents and over HTTP (`:4318`) from the **Storefront** Nginx reverse proxy (`/otlp/*` →
+  `otel-collector:4318`).
 - **Memory protection**: `limit_mib: 200` and `spike_limit_mib: 50` ensure the collector process never breaches its
   256 MB Docker container memory limit (`mem_limit: 256m`).
 - **Health-probe noise filtering**: `filter/traces` and `filter/metrics` drop `/actuator/health` HTTP probes and
@@ -450,12 +472,13 @@ Observe-It coordinates storage provisioning through configuration files in
    [ADR-0013](../adr/0013-data-prepper-apm-trace-fanout-and-service-map.md)).
 7. **Pre-configured workspace saved objects & correlations**
    ([`docker/opensearch/saved-objects.ndjson`](https://github.com/PawelBalcerek/observe-it/blob/main/docker/opensearch/saved-objects.ndjson)):
-   Imports all 34 classic saved objects (`ss4o_logs-*` configured with `signalType: "logs"` and `schemaMappings`,
-   `ss4o_metrics-*`, `ss4o_traces-*`, four log saved searches, two metric saved searches, five trace saved searches
-   including `MongoDB Client Spans`, eighteen visualizations, and the `Observe-It Metrics Overview` and `Observe-It
-   Traces Overview` dashboards) plus the `otel-v1-apm-span` (**APM Span Index**) and `otel-v2-apm-service-map` (**APM
-   Service Map Index**) datasets into the `observe-it` **Observability Workspace**, alongside the `observe-it-prometheus`
-   `data-connection` and both `correlations` created by `bootstrap.sh`.
+   Imports all 46 workspace saved objects into the `observe-it` **Observability Workspace**: the `ss4o_logs-*`
+   (configured with `signalType: "logs"` and `schemaMappings`), `ss4o_metrics-*`, `ss4o_traces-*`, `otel-v1-apm-span`
+   (**APM Span Index**), and `otel-v2-apm-service-map` (**APM Service Map Index**) datasets; six log saved searches
+   (including `Storefront Web Vitals` and `Storefront Browser Errors & Logs`), two metric saved searches, and six trace
+   saved searches (including `MongoDB Client Spans` and `Storefront Trace Spans`); twenty-four visualizations; and the
+   `Observe-It Metrics Overview`, `Observe-It Traces Overview`, and `Observe-It Storefront Overview` dashboards,
+   alongside the `observe-it-prometheus` `data-connection` and both `correlations` created by `bootstrap.sh`.
 
 ## Stack Lifecycle Commands
 
@@ -467,38 +490,45 @@ storage to a pristine state when testing clean bootstrap behavior.
 ### In Observe-It
 
 The [`Makefile`](https://github.com/PawelBalcerek/observe-it/blob/main/Makefile) encapsulates these lifecycle
-operations:
+operations across all four service images (`observed-app`, `traffic-generator`, `storefront`, and
+`browser-traffic-generator`):
 
-- `make up`: Packages OCI container images with the Paketo OpenTelemetry Java Agent (via `./gradlew bootBuildImage`)
-  and starts all nine Docker Compose containers in detached mode (`docker compose up -d`).
+- `make build`: Builds all four service container images locally—JVM images with the Paketo OpenTelemetry Java Agent
+  via `./gradlew bootBuildImage`, plus `storefront` (`make storefront-build-image`) and `browser-traffic-generator`
+  (`make browser-traffic-build-image`).
+- `make up`: Runs `make build` and starts all eleven Docker Compose containers in detached mode
+  (`docker compose up -d`).
 - `make logs`: Streams aggregate follow logs across all active containers (`docker compose logs -f`).
 - `make down`: Gracefully stops and removes running containers (`docker compose down`).
 - `make reset`: Tears down running containers and deletes all persistent volumes (`docker compose down -v`), resetting
   the OpenSearch (`opensearch-data`), MongoDB (`mongodb-data`), and Prometheus (`prometheus-data`) volumes to a blank
   slate.
 - `make verify`: Executes `./gradlew check` (including `verifyOtelApiBoundary` and singleton Testcontainers MongoDB
-  integration tests) and the Kotlin `:e2e:e2eTest` verification suite
+  integration tests), `make storefront-check` (`pnpm --dir storefront check`), `make browser-traffic-check`
+  (`pnpm --dir browser-traffic-generator check`), and the Kotlin `:e2e:e2eTest` verification suite
   ([`e2e/`](https://github.com/PawelBalcerek/observe-it/tree/main/e2e)) to validate API-only OpenTelemetry runtime
-  classpaths, container health and zero `OOMKilled` events across all eight continuous containers (including
-  `prometheus` and `data-prepper`), 7-scenario execution, OpenSearch SS4O and APM indexing (`ss4o_*`,
-  `otel-v1-apm-span-*`, `otel-v2-apm-service-map*`), Prometheus OTLP and `span_derived` RED metrics, noise suppression,
-  and `observe-it` **Observability Workspace** saved objects, datasource, and live PromQL pass-through.
+  classpaths, container health and zero `OOMKilled` events across all ten continuous containers, 7-scenario execution,
+  OpenSearch SS4O and APM indexing (`ss4o_*`, `otel-v1-apm-span-*`, `otel-v2-apm-service-map*`), Prometheus OTLP and
+  `span_derived` RED metrics, noise suppression, `observe-it` **Observability Workspace** saved objects and live PromQL
+  pass-through, and end-to-end **Storefront** browser telemetry (`StorefrontTelemetryE2eTest`).
 
 #### Dual-Mode Docker Compose Workflow
 
-Docker Compose supports variable parameterization for image coordinates and pull policies:
+Docker Compose supports variable parameterization for image coordinates and pull policies across all four service
+containers (`observed-app`, `traffic-generator`, `storefront`, and `browser-traffic-generator`):
 
-- `image: ${OBSERVE_IT_IMAGE_PREFIX:-ghcr.io/pawelbalcerek/observe-it}/<service>:${OBSERVE_IT_IMAGE_TAG:-0.5.0}`
+- `image: ${OBSERVE_IT_IMAGE_PREFIX:-ghcr.io/pawelbalcerek/observe-it}/<service>:${OBSERVE_IT_IMAGE_TAG:-0.6.0}`
 - `pull_policy: ${OBSERVE_IT_PULL_POLICY:-missing}`
-- `OTEL_RESOURCE_ATTRIBUTES: service.version=${OBSERVE_IT_IMAGE_TAG:-0.5.0},deployment.environment.name=local`
+- `OTEL_RESOURCE_ATTRIBUTES: service.version=${OBSERVE_IT_IMAGE_TAG:-0.6.0},deployment.environment.name=local` (and
+  `VITE_APP_VERSION=${OBSERVE_IT_IMAGE_TAG}` baked into the **Storefront** bundle at build time)
 
-This dual-mode design enables two core development workflows:
+This dual-mode design enables three core development workflows:
 
 1. **Pre-built GHCR images (Zero-build evaluation)**: Running `docker compose up -d` pulls multi-architecture
    (`linux/amd64` and `linux/arm64`) OCI container images from GitHub Container Registry out of the box when no local
    image exists (`pull_policy: missing`).
-2. **Local source builds (`make up` / Gradle)**: Running `./gradlew bootBuildImage` tags both `observe-it/<service>:0.5.0`
-   and `ghcr.io/pawelbalcerek/observe-it/<service>:0.5.0` into the local Docker daemon. Subsequent `docker compose up -d`
-   commands use the locally built images without network requests.
+2. **Local source builds (`make build` / `make up`)**: Running `make build` tags both `observe-it/<service>:0.6.0` and
+   `ghcr.io/pawelbalcerek/observe-it/<service>:0.6.0` into the local Docker daemon for all four services. Subsequent
+   `docker compose up -d` commands use the locally built images without network requests.
 3. **Strict offline / CI verification**: Passing `OBSERVE_IT_PULL_POLICY=never` ensures pull request and branch builds
    strictly verify locally built container images and fail fast if images are missing.
