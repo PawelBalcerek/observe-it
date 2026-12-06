@@ -15,7 +15,7 @@
     "check": "pnpm run lint && pnpm run typecheck && pnpm run dead-code && pnpm run test && pnpm run build"
   },
   "dependencies": {
-    "playwright-core": "^1.65.1"
+    "playwright-core": "^1.65.2"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
