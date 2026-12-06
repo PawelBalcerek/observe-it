@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM node:26.13.1-slim AS builder
+FROM node:26.14.0-slim AS builder
 
 ARG PNPM_VERSION=12.21.0
 ARG VITE_APP_VERSION=dev
