@@ -27,7 +27,7 @@
     "@opentelemetry/instrumentation-user-interaction": "^0.69.1",
     "@opentelemetry/opentelemetry-browser-detector": "^0.301.2",
     "@opentelemetry/resources": "^3.1.1",
-    "@opentelemetry/sdk-logs": "^3.1.1",
+    "@opentelemetry/sdk-logs": "^3.1.2",
     "@opentelemetry/sdk-trace": "^3.1.1",
     "@opentelemetry/semantic-conventions": "^1.45.0",
     "react": "^19.3.1",
