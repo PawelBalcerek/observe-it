@@ -224,6 +224,80 @@ exposed on the **Traffic Generator** at `http://localhost:8081/api/traffic`:
    }
    ```
 
+#### Controlling Browser Traffic (`:8082`) & Manual Storefront Exploration (`:3000`)
+
+Alongside the Kotlin **Traffic Generator**, the **Storefront** (`http://localhost:3000`) lets you click through real
+browser checkout flows—catalog (`/`) including `SKU-LOW-STOCK` (`OpenTelemetry Mechanical Keycap Set`) and
+`SKU-OUT-OF-STOCK` (`Limited Edition Collector Pin`), cart (`/cart`), checkout (`/checkout/:orderId` with `Credit
+Card`, `Test Card — Declined`, `Test Gateway — Timeout`, or **Cancel Order**), order confirmation
+(`/orders/:orderId`), and `/diagnostics` (**Simulate Slow Interaction** for a ~250 ms main-thread INP block and
+**Trigger Render Error** for React Error Boundary capture and recovery).
+
+For automated browser sessions, the **Browser Traffic Generator** exposes its HTTP control API in
+[`controlServer.ts`](https://github.com/PawelBalcerek/observe-it/blob/main/browser-traffic-generator/src/controlServer.ts)
+at `http://localhost:8082`:
+
+1. **Check health and runner status (`GET /health`, `GET /status`)**:
+
+   ```bash
+   curl -s http://localhost:8082/health
+   curl -s http://localhost:8082/status
+   ```
+
+   Sample JSON response from `GET /status`:
+
+   ```json
+   {
+     "running": true,
+     "paused": false,
+     "inFlight": false,
+     "totalJourneys": 18,
+     "countsByScenario": {
+       "HAPPY_PATH": 9,
+       "LOW_STOCK_WARNING": 3,
+       "OUT_OF_STOCK": 2,
+       "PAYMENT_DECLINED": 1,
+       "PAYMENT_GATEWAY_TIMEOUT": 1,
+       "BUYER_CANCELLATION": 1,
+       "BROWSER_DIAGNOSTICS": 1
+     },
+     "lastOutcome": {
+       "scenario": "HAPPY_PATH",
+       "status": "SUCCESS",
+       "durationMs": 2140,
+       "finishedAt": "2026-11-28T18:42:10.123Z"
+     },
+     "lastError": null
+   }
+   ```
+
+2. **Pause or resume background browser journeys (`POST /pause`, `POST /resume`)**:
+
+   ```bash
+   curl -s -X POST http://localhost:8082/pause
+   curl -s -X POST http://localhost:8082/resume
+   ```
+
+3. **Trigger a deterministic browser journey on demand (`POST /trigger/{scenario}`)**: Execute any of the seven browser
+   journeys (`HAPPY_PATH`, `LOW_STOCK_WARNING`, `OUT_OF_STOCK`, `PAYMENT_DECLINED`, `PAYMENT_GATEWAY_TIMEOUT`,
+   `BUYER_CANCELLATION`, or `BROWSER_DIAGNOSTICS`) in a fresh `BrowserContext`:
+
+   ```bash
+   curl -s -X POST http://localhost:8082/trigger/BROWSER_DIAGNOSTICS
+   curl -s -X POST http://localhost:8082/trigger/PAYMENT_GATEWAY_TIMEOUT
+   ```
+
+   Sample JSON response:
+
+   ```json
+   {
+     "scenario": "BROWSER_DIAGNOSTICS",
+     "status": "SUCCESS",
+     "durationMs": 1985,
+     "finishedAt": "2026-11-28T18:45:02.410Z"
+   }
+   ```
+
 ## Investigating Correlated Logs in OpenSearch Dashboards (DQL)
 
 Log investigation in distributed architectures requires systematic exploration workflows. In systems emitting millions
@@ -256,15 +330,17 @@ Observe-It automatically provisions pre-configured saved searches into the `obse
 boot time via
 [`docker/opensearch/saved-objects.ndjson`](https://github.com/PawelBalcerek/observe-it/blob/main/docker/opensearch/saved-objects.ndjson).
 With the **Observability Workspace** enabled, **Explore → Logs** replaces the classic **Discover** entry in the left
-navigation, while all four `ss4o_logs-*` saved searches remain accessible inside the workspace (via **Dashboards
+navigation, while all six `ss4o_logs-*` saved searches remain accessible inside the workspace (via **Dashboards
 Management → Saved Objects** or the **Explore** saved-search picker):
 
-| Saved Search                      | DQL Filter Predicate              | Selected Table Columns                                                                                                                                                                                | Primary Operational Purpose                                                         |
-| :-------------------------------- | :-------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------- |
-| `All Order Logs`                  | *(none / match all)*              | `@timestamp`, `service`, `level`, `attributes.checkout.scenario`, `attributes.order.id`, `attributes.order.state`, `message`                                                                          | Live multi-service timeline across **Observed App** and **Traffic Generator**       |
-| `Warnings & Business Rejections`  | `level: "WARN"`                   | `@timestamp`, `attributes.checkout.scenario`, `attributes.order.id`, `attributes.error.type`, `attributes.inventory.sku`, `attributes.payment.method`, `attributes.order.attempted_action`, `message` | Inspect expected business rule rejections without stacktraces                       |
-| `Gateway Timeouts & Stack Traces` | `level: "ERROR"`                  | `@timestamp`, `attributes.order.id`, `attributes.error.type`, `attributes.payment.latency_ms`, `exception`, `message`                                                                                 | Triage downstream system timeouts, unhandled exceptions, and full Java stack traces |
-| `Checkout Scenario Explorer`      | `attributes.checkout.scenario: *` | `@timestamp`, `attributes.checkout.scenario`, `service`, `level`, `attributes.order.id`, `attributes.order.state`, `attributes.order.total_amount`, `traceId`, `message`                              | Filter and slice telemetry by specific **Checkout Scenario** tags                   |
+| Saved Search                       | DQL Filter Predicate                                                 | Selected Table Columns                                                                                                                                                                                           | Primary Operational Purpose                                                                    |
+| :--------------------------------- | :------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------- |
+| `All Order Logs`                   | *(none / match all)*                                                 | `@timestamp`, `service`, `level`, `attributes.checkout.scenario`, `attributes.order.id`, `attributes.order.state`, `traceId`, `message`                                                                          | Live multi-service timeline across **Observed App**, **Traffic Generator**, and **Storefront** |
+| `Warnings & Business Rejections`   | `level: "WARN"`                                                      | `@timestamp`, `attributes.checkout.scenario`, `attributes.order.id`, `attributes.error.type`, `attributes.inventory.sku`, `attributes.payment.method`, `attributes.order.attempted_action`, `message`            | Inspect expected business rule rejections without stacktraces                                  |
+| `Gateway Timeouts & Stack Traces`  | `level: "ERROR"`                                                     | `@timestamp`, `attributes.order.id`, `attributes.error.type`, `attributes.payment.latency_ms`, `exception`, `message`                                                                                            | Triage downstream system timeouts, unhandled exceptions, and full Java stack traces            |
+| `Checkout Scenario Explorer`       | `attributes.checkout.scenario: *`                                    | `@timestamp`, `attributes.checkout.scenario`, `service`, `level`, `attributes.order.id`, `attributes.order.state`, `attributes.order.total_amount`, `traceId`, `message`                                         | Filter and slice telemetry by specific **Checkout Scenario** tags                              |
+| `Storefront Web Vitals`            | `attributes.browser.web_vital.name: *`                               | `@timestamp`, `attributes.browser.web_vital.name`, `attributes.browser.web_vital.value`, `attributes.browser.web_vital.rating`, `attributes.browser.web_vital.navigation_type`, `attributes.url.path`, `traceId` | Inspect Core Web Vitals (`LCP`, `INP`, `CLS`, `FCP`, `TTFB`) by route and rating               |
+| `Storefront Browser Errors & Logs` | `service: "storefront" and not attributes.browser.web_vital.name: *` | `@timestamp`, `level`, `attributes.error.type`, `attributes.url.path`, `exception`, `traceId`, `message`                                                                                                         | Triage React Error Boundary crashes, unhandled rejections, and UI checkout failures            |
 
 To experience end-to-end multi-service correlation in OpenSearch Dashboards, execute a deterministic failure scenario
 and trace its logs across both services:
@@ -438,20 +514,21 @@ three-signal investigation follows a top-down pivot:
 
 ### In Observe-It
 
-OpenSearch bootstrap provisions the `ss4o_traces-*` **SS4O Traces Index** pattern, five classic trace saved searches,
+OpenSearch bootstrap provisions the `ss4o_traces-*` **SS4O Traces Index** pattern, six classic trace saved searches,
 eight visualizations, and the `Observe-It Traces Overview` dashboard inside the `observe-it` **Observability
 Workspace** from
 [`docker/opensearch/saved-objects.ndjson`](https://github.com/PawelBalcerek/observe-it/blob/main/docker/opensearch/saved-objects.ndjson).
 These classic `ss4o_traces-*` views complement the interactive trace waterfall, **Traces → Logs** correlation, and **APM
 Services / Service Map** views covered in the next section:
 
-| Saved Search               | DQL / Query Filter                                 | Selected Table Columns                                                                                                                                              | Primary Operational Purpose                                                    |
-| :------------------------- | :------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------------------- |
-| `All Trace Spans`          | *(none / match all)*                               | `@timestamp`, `service`, `name`, `kind`, `durationMs`, `status.code`, `traceId`, `spanId`, `parentSpanId`                                                           | Browse all HTTP, domain, and database spans across both services               |
-| `Checkout Scenario Traces` | `name: "checkout.scenario"`                        | `@timestamp`, `service`, `attributes.checkout.scenario`, `attributes.order.id`, `attributes.order.state`, `durationMs`, `traceId`                                   | Find root **Checkout Scenario** spans and copy `traceId` for waterfall queries |
-| `Domain Order Spans`       | `name: order.* or name: payment.process`           | `@timestamp`, `service`, `name`, `kind`, `durationMs`, `attributes.order.id`, `attributes.order.state`, `traceId`                                                   | Inspect **Observed App** domain span latencies and **Order** attributes        |
-| `Error & Timeout Spans`    | `status.code: "ERROR" or attributes.error.type: *` | `@timestamp`, `service`, `name`, `status.code`, `attributes.error.type`, `attributes.order.id`, `durationMs`, `traceId`                                             | Separate `504` `ERROR` spans from `4xx` domain rejections (`error.type`)       |
-| `MongoDB Client Spans`     | `attributes.db.system.name: "mongodb"`             | `@timestamp`, `name`, `attributes.db.operation.name`, `attributes.db.collection.name`, `attributes.db.query.text`, `durationMs`, `status.code`, `traceId`, `spanId` | Inspect MongoDB `find orders` and `update orders` `CLIENT` spans and queries   |
+| Saved Search               | DQL / Query Filter                                 | Selected Table Columns                                                                                                                                              | Primary Operational Purpose                                                       |
+| :------------------------- | :------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :-------------------------------------------------------------------------------- |
+| `All Trace Spans`          | *(none / match all)*                               | `@timestamp`, `service`, `name`, `kind`, `durationMs`, `status.code`, `traceId`, `spanId`, `parentSpanId`                                                           | Browse all browser, HTTP, domain, and database spans across all three services    |
+| `Checkout Scenario Traces` | `name: "checkout.scenario"`                        | `@timestamp`, `service`, `attributes.checkout.scenario`, `attributes.order.id`, `attributes.order.state`, `durationMs`, `traceId`                                   | Find root **Checkout Scenario** spans and copy `traceId` for waterfall queries    |
+| `Domain Order Spans`       | `name: order.* or name: payment.process`           | `@timestamp`, `service`, `name`, `kind`, `durationMs`, `attributes.order.id`, `attributes.order.state`, `traceId`                                                   | Inspect **Observed App** domain span latencies and **Order** attributes           |
+| `Error & Timeout Spans`    | `status.code: "ERROR" or attributes.error.type: *` | `@timestamp`, `service`, `name`, `status.code`, `attributes.error.type`, `attributes.order.id`, `durationMs`, `traceId`                                             | Separate `504` `ERROR` spans from `4xx` domain rejections (`error.type`)          |
+| `MongoDB Client Spans`     | `attributes.db.system.name: "mongodb"`             | `@timestamp`, `name`, `attributes.db.operation.name`, `attributes.db.collection.name`, `attributes.db.query.text`, `durationMs`, `status.code`, `traceId`, `spanId` | Inspect MongoDB `find orders` and `update orders` `CLIENT` spans and queries      |
+| `Storefront Trace Spans`   | `service: "storefront"`                            | `@timestamp`, `name`, `kind`, `durationMs`, `status.code`, `attributes.url.path`, `attributes.error.type`, `traceId`, `spanId`                                      | Inspect browser document-load, user-interaction, `fetch`, and checkout spans      |
 
 Open **Dashboards** at `http://localhost:5601` and select `Observe-It Traces Overview` to inspect all eight panels:
 
@@ -519,23 +596,46 @@ with declarative cross-signal correlation metadata, incident triage follows a co
 
 ### In Observe-It
 
-Opening `http://localhost:5601` lands in OpenSearch Dashboards `3.9.0`, where `bootstrap.sh` pre-provisions the
-`observe-it` **Observability Workspace** (`Observe-It`, `use-case-observability`). Select the **Observe-It** workspace
-from the landing page or workspace switcher. Inside the workspace, **Explore** (**Logs**, **Metrics**, **Traces**)
-replaces classic **Discover** in the left navigation, while **Dashboards** retains `Observe-It Metrics Overview`,
-`Observe-It Traces Overview`, and all classic `ss4o_*` saved searches.
+Opening `http://localhost:5601` lands in OpenSearch Dashboards, where `bootstrap.sh` pre-provisions the `observe-it`
+**Observability Workspace** (`Observe-It`, `use-case-observability`). Select the **Observe-It** workspace from the
+landing page or workspace switcher. Inside the workspace, **Explore** (**Logs**, **Metrics**, **Traces**) replaces
+classic **Discover** in the left navigation, while **Dashboards** retains `Observe-It Storefront Overview`, `Observe-It
+Metrics Overview`, `Observe-It Traces Overview`, and all classic `ss4o_*` saved searches.
 
-1. **Explore Logs (`ss4o_logs-*`)**:
+1. **Observe-It Storefront Overview Dashboard & Browser Saved Searches**:
+   Open **Dashboards → Observe-It Storefront Overview** to inspect all six browser observability panels side by side:
+   - `Storefront Core Web Vitals KPI` and `Core Web Vitals Over Time` (`LCP`, `INP`, `CLS`, `FCP`, `TTFB` from
+     `ss4o_logs-*`).
+   - `Web Vitals Rating Breakdown` (`good`, `needs-improvement`, `poor`).
+   - `Storefront Browser Errors Over Time` and `Storefront Browser Errors by Type` (React Error Boundary crashes,
+     unhandled rejections, and UI checkout failures).
+   - `Storefront Span Latency by Operation (ms)` (`documentLoad`, `click`, `HTTP POST`, `storefront.checkout.start`,
+     `storefront.checkout.complete` from `ss4o_traces-*`).
+
+   For raw browser event queries in **Explore → Logs**, open `Storefront Web Vitals` or `Storefront Browser Errors &
+   Logs` (or query `ss4o_logs-*` directly):
+
+   ```text
+   # Inspect slow INP measurements triggered from /diagnostics
+   attributes.browser.web_vital.name: "INP" and attributes.url.path: "/diagnostics"
+
+   # Inspect React Error Boundary render crashes with component stacks
+   service: "storefront" and attributes.error.source: "react.error_boundary"
+   ```
+
+2. **Explore Logs (`ss4o_logs-*`)**:
    Open **Explore → Logs** with the default `ss4o_logs-*` dataset (bootstrapped with `signalType: "logs"` and
-   `schemaMappings` for `traceId`, `spanId`, `message`, and `@timestamp`). Filter by `level`, `service`,
-   `attributes.checkout.scenario`, or `attributes.order.id` using the same field structure covered above.
+   `schemaMappings` for `traceId`, `spanId`, `message`, and `@timestamp`). Filter by `level`, `service` (`storefront`,
+   `observed-app`, or `traffic-generator`), `attributes.checkout.scenario`, or `attributes.order.id` using the same
+   field structure covered above.
 
-2. **Explore Metrics (PromQL against the Prometheus Metrics Store)**:
+3. **Explore Metrics (PromQL against the Prometheus Metrics Store)**:
    Open **Explore → Metrics** and select the `observe_it_prometheus` datasource (linked to the workspace via the
    `observe-it-prometheus` `data-connection`) to run live PromQL queries against the **Prometheus Metrics Store** (also
    directly inspectable at `http://localhost:9090`).
    Every OTLP series carries promoted `service_name`, `service_version`, and `deployment_environment_name` labels,
-   while Data Prepper's `span_derived` RED metrics expose `service`, `operation`, and `namespace="span_derived"`:
+   while Data Prepper's `span_derived` RED metrics expose `service` (including `storefront`, `observed-app`, and
+   `traffic-generator`), `operation`, and `namespace="span_derived"`:
 
    ```text
    # Total Orders created per currency (Observed App OTLP counter)
@@ -544,13 +644,13 @@ replaces classic **Discover** in the left navigation, while **Dashboards** retai
    # Checkout Scenario executions by scenario and final Order State (Traffic Generator)
    traffic_scenarios_executed_total{service_name="traffic-generator"}
 
-   # HTTP server request rate across both services (excluding /actuator/health)
+   # HTTP server request rate across both JVM services (excluding /actuator/health)
    sum by (service_name) (rate(http_server_request_duration_seconds_count[5m]))
 
    # MongoDB client operation rate by operation (excluding hello/isMaster/listDatabases)
    sum by (db_operation_name) (rate(db_client_operation_duration_seconds_count{service_name="observed-app"}[5m]))
 
-   # APM span-derived request, error, and 5xx fault counts over 15 minutes
+   # APM span-derived request, error, and 5xx fault counts over 15 minutes (including storefront)
    sum by (service) (sum_over_time(request{namespace="span_derived"}[15m]))
    sum by (service) (sum_over_time(fault{namespace="span_derived"}[15m]))
 
@@ -558,17 +658,22 @@ replaces classic **Discover** in the left navigation, while **Dashboards** retai
    histogram_quantile(0.95, sum by (service, le) (sum_over_time(latency_seconds_bucket{namespace="span_derived"}[15m])))
    ```
 
-3. **Explore Traces & One-Click Traces → Logs Correlation**:
-   Open **Explore → Traces** and select the `otel-v1-apm-span-*` (**APM Span Index**) dataset. Click any trace to open
-   the interactive span waterfall spanning `traffic-generator`, `observed-app`, and MongoDB `CLIENT` spans. Because
-   `bootstrap.sh` registers the `trace-to-logs-otel-v1-apm-span` correlation between `otel-v1-apm-span` and
-   `ss4o_logs`, the trace detail drawer displays correlated **SS4O Log Index** records for that `traceId` in one click.
+4. **Explore Traces & One-Click Traces → Logs Correlation**:
+   Open **Explore → Traces** and select the `otel-v1-apm-span-*` (**APM Span Index**) dataset. Filter for
+   `serviceName: "storefront"` (or click any `storefront.checkout.*` trace) to open the interactive span waterfall
+   stitching browser `storefront` spans → `observed-app` HTTP server & domain spans → MongoDB `CLIENT` spans under one
+   `traceId`. Because `bootstrap.sh` registers the `trace-to-logs-otel-v1-apm-span` correlation between
+   `otel-v1-apm-span` and `ss4o_logs`, the trace detail drawer displays correlated **SS4O Log Index** records from both
+   the browser and the backend for that `traceId` in one click.
 
-4. **APM Services & Service Map**:
+5. **APM Services & Service Map**:
    Open **APM → Services** and **APM → Application Map** (backed by the `apm-config-observe-it` correlation linking
    **APM Span Index**, **APM Service Map Index** `otel-v2-apm-service-map*`, and `observe-it-prometheus`):
-   - The **Service Map** renders the live edge from `traffic-generator` → `observed-app` and the synthesized `database`
-     dependency node `mongodb:mongodb` (enabled by `dependency_nodes.enabled: true` in Data Prepper).
-   - Trigger `PAYMENT_GATEWAY_TIMEOUT` (`curl -s -X POST http://localhost:8081/api/traffic/trigger/PAYMENT_GATEWAY_TIMEOUT`)
-     and watch the **Fault** KPI (`fault{namespace="span_derived"}`) and error traces spike on `observed-app`, then
-     drill from the failing operation straight into the span waterfall and correlated `ERROR` stack trace log.
+   - The **Service Map** renders both live caller edges—`storefront` → `observed-app` and `traffic-generator` →
+     `observed-app`—converging on the synthesized `database` dependency node `mongodb:mongodb` (enabled by
+     `dependency_nodes.enabled: true` in Data Prepper), with zero synthetic-runner clutter because the **Browser
+     Traffic Generator** is uninstrumented.
+   - Trigger a browser timeout (`curl -s -X POST http://localhost:8082/trigger/PAYMENT_GATEWAY_TIMEOUT`) or click
+     through `Test Gateway — Timeout` at `http://localhost:3000`, watch the **Fault** KPI
+     (`fault{namespace="span_derived"}`) and error traces spike across `storefront` → `observed-app`, and drill from
+     the failing operation straight into the span waterfall and correlated `ERROR` logs.
