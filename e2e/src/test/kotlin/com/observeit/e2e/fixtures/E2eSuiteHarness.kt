@@ -40,7 +40,9 @@ object E2eSuiteHarness {
         awaitReady(SHORT_READINESS_TIMEOUT) { docker.containerHealthStatus("prometheus") shouldBe "healthy" }
         awaitReady(LONG_READINESS_TIMEOUT) { docker.containerHealthStatus("data-prepper") shouldBe "healthy" }
         awaitReady(SHORT_READINESS_TIMEOUT) { docker.containerStateStatus("otel-collector") shouldBe "running" }
+        awaitReady(LONG_READINESS_TIMEOUT) { docker.containerHealthStatus("observed-app") shouldBe "healthy" }
         awaitReady(LONG_READINESS_TIMEOUT) { actuator.healthStatus(E2eConfig.OBSERVED_APP_BASE_URL) shouldBe "UP" }
+        awaitReady(LONG_READINESS_TIMEOUT) { docker.containerHealthStatus("traffic-generator") shouldBe "healthy" }
         awaitReady(LONG_READINESS_TIMEOUT) {
             actuator.healthStatus(E2eConfig.TRAFFIC_GENERATOR_BASE_URL) shouldBe "UP"
         }

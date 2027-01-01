@@ -36,7 +36,9 @@ class StackAndWorkspaceE2eTest {
         val dataPrepperHealth = docker.containerHealthStatus("data-prepper")
         val dashboardsState = dashboards.overallStatusState()
         val collectorState = docker.containerStateStatus("otel-collector")
+        val observedAppContainerHealth = docker.containerHealthStatus("observed-app")
         val observedAppHealth = actuator.healthStatus(E2eConfig.OBSERVED_APP_BASE_URL)
+        val trafficGeneratorContainerHealth = docker.containerHealthStatus("traffic-generator")
         val trafficGeneratorHealth = actuator.healthStatus(E2eConfig.TRAFFIC_GENERATOR_BASE_URL)
         val storefrontContainerHealth = docker.containerHealthStatus("storefront")
         val storefrontHealthz = storefront.healthz()
@@ -55,7 +57,9 @@ class StackAndWorkspaceE2eTest {
             dataPrepperHealth shouldBe "healthy"
             dashboardsState shouldBe "green"
             collectorState shouldBe "running"
+            observedAppContainerHealth shouldBe "healthy"
             observedAppHealth shouldBe "UP"
+            trafficGeneratorContainerHealth shouldBe "healthy"
             trafficGeneratorHealth shouldBe "UP"
             storefrontContainerHealth shouldBe "healthy"
             storefrontHealthz shouldBe "OK"

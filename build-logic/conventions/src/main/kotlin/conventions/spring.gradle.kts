@@ -30,5 +30,7 @@ tasks.named<BootBuildImage>("bootBuildImage") {
         )
     )
     buildpacks.add("urn:cnb:builder:paketo-buildpacks/java")
+    buildpacks.add("docker.io/paketobuildpacks/health-checker:${libs.versions.paketo.health.checker.get()}")
     environment.put("BP_JVM_VERSION", "25")
+    environment.put("BP_HEALTH_CHECKER_ENABLED", "true")
 }

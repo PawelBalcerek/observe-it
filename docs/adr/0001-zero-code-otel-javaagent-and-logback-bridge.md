@@ -8,6 +8,11 @@
 > runtime classpath. See
 > [ADR-0006: OpenTelemetry API Domain Metrics Port Boundary and In-Memory Testing](0006-otel-api-domain-metrics-port-and-in-memory-testing.md)
 > for the updated dependency boundary and verification gate.
+>
+> Container health check probes were later migrated from the JVM `HealthCheck` class (decision item 4 below) to the
+> native `paketo-buildpacks/health-checker` (`thc`) binary at `/workspace/health-check` configured via
+> `BP_HEALTH_CHECKER_ENABLED=true`, `THC_PATH=/actuator/health`, and `THC_PORT`, retiring `HealthCheck.kt` and avoiding
+> per-probe JVM startup and Java Agent bypass overhead.
 
 ## Context
 

@@ -56,7 +56,14 @@ jobs:
         if: failure()
         run: |
           docker compose ps -a
-          docker compose logs --tail=100 opensearch opensearch-bootstrap opensearch-dashboards data-prepper otel-collector storefront browser-traffic-generator
+          for c in $(docker compose ps -a -q); do
+            status=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$c")
+            if [ -n "$status" ] && [ "$status" != "healthy" ]; then
+              echo "=== Healthcheck log for $(docker inspect --format '{{.Name}}' "$c") ($status) ==="
+              docker inspect --format '{{json .State.Health}}' "$c"
+            fi
+          done
+          docker compose logs --tail=100 opensearch opensearch-bootstrap opensearch-dashboards data-prepper otel-collector observed-app traffic-generator storefront browser-traffic-generator
 
       - name: Teardown Docker Compose topology
         if: always()

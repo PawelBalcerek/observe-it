@@ -161,6 +161,8 @@ services:
     environment:
       - SPRING_MONGODB_URI=mongodb://mongodb:27017/observe_it
       - BPL_JVM_THREAD_COUNT=50
+      - THC_PATH=/actuator/health
+      - THC_PORT=8080
       - OTEL_JAVAAGENT_ENABLED=true
       - OTEL_SERVICE_NAME=observed-app
       - OTEL_RESOURCE_ATTRIBUTES=service.version=${OBSERVE_IT_IMAGE_TAG:-0.6.0},deployment.environment.name=local
@@ -183,7 +185,7 @@ services:
       mongodb:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "/layers/paketo-buildpacks_bellsoft-liberica/jre/bin/java", "-Xmx32m", "-XX:ReservedCodeCacheSize=16m", "-cp", "/workspace/BOOT-INF/classes:/workspace/BOOT-INF/lib/*", "com.observeit.observedapp.HealthCheck"]
+      test: ["CMD", "/workspace/health-check"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -202,6 +204,8 @@ services:
       - TRAFFIC_OBSERVED_APP_URL=http://observed-app:8080
       - TRAFFIC_WORKERS_ENABLED=${TRAFFIC_WORKERS_ENABLED:-true}
       - BPL_JVM_THREAD_COUNT=50
+      - THC_PATH=/actuator/health
+      - THC_PORT=8081
       - OTEL_JAVAAGENT_ENABLED=true
       - OTEL_SERVICE_NAME=traffic-generator
       - OTEL_RESOURCE_ATTRIBUTES=service.version=${OBSERVE_IT_IMAGE_TAG:-0.6.0},deployment.environment.name=local
@@ -222,7 +226,7 @@ services:
       observed-app:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "/layers/paketo-buildpacks_bellsoft-liberica/jre/bin/java", "-Xmx32m", "-XX:ReservedCodeCacheSize=16m", "-cp", "/workspace/BOOT-INF/classes:/workspace/BOOT-INF/lib/*", "com.observeit.trafficgenerator.HealthCheck"]
+      test: ["CMD", "/workspace/health-check"]
       interval: 10s
       timeout: 5s
       retries: 12
