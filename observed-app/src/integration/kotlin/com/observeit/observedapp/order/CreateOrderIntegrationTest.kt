@@ -6,9 +6,6 @@ import com.observeit.observedapp.order.OrderFixtures.aCreateOrderRequest
 import com.observeit.observedapp.order.OrderFixtures.aCreateOrderResponse
 import com.observeit.observedapp.order.api.CreateOrderRequest
 import com.observeit.observedapp.order.api.OrderApiFixture
-import com.observeit.observedapp.order.assertOrderCreatedLog
-import com.observeit.observedapp.order.assertOrderCreatedSpan
-import com.observeit.observedapp.order.assertOrdersCreatedIncremented
 import com.observeit.observedapp.test.LogCapture
 import com.observeit.observedapp.test.shouldBeValidationError
 import io.kotest.matchers.shouldBe

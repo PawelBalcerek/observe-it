@@ -6,14 +6,6 @@ import com.observeit.observedapp.order.OrderFixtures.aShipOrderRequest
 import com.observeit.observedapp.order.OrderFixtures.aShipOrderResponse
 import com.observeit.observedapp.order.api.OrderApiFixture
 import com.observeit.observedapp.order.api.ShipOrderRequest
-import com.observeit.observedapp.order.assertInvalidStateTransitionLog
-import com.observeit.observedapp.order.assertInvalidStateTransitionSpan
-import com.observeit.observedapp.order.assertOrderErrorIncremented
-import com.observeit.observedapp.order.assertOrderNotFoundLog
-import com.observeit.observedapp.order.assertOrderNotFoundSpan
-import com.observeit.observedapp.order.assertOrderShippedLog
-import com.observeit.observedapp.order.assertOrderShippedSpan
-import com.observeit.observedapp.order.assertStateTransitionIncremented
 import com.observeit.observedapp.order.domain.OrderState.CANCELLED
 import com.observeit.observedapp.order.domain.OrderState.PAID
 import com.observeit.observedapp.order.domain.OrderState.SHIPPED

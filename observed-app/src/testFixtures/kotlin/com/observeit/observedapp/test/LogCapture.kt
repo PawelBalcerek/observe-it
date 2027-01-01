@@ -13,7 +13,7 @@ import org.junit.jupiter.api.extension.ExtensionContext
 import org.slf4j.Logger.ROOT_LOGGER_NAME
 import org.slf4j.LoggerFactory
 
-class LogCapture(private val loggerName: String = ROOT_LOGGER_NAME, private val level: Level? = null) :
+class LogCapture(loggerName: String = ROOT_LOGGER_NAME, private val level: Level? = null) :
     BeforeEachCallback,
     AfterEachCallback {
 

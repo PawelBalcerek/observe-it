@@ -6,14 +6,6 @@ import com.observeit.observedapp.order.OrderFixtures.aCancelOrderResponse
 import com.observeit.observedapp.order.OrderFixtures.aCreateOrderRequest
 import com.observeit.observedapp.order.api.CancelOrderRequest
 import com.observeit.observedapp.order.api.OrderApiFixture
-import com.observeit.observedapp.order.assertInvalidStateTransitionLog
-import com.observeit.observedapp.order.assertInvalidStateTransitionSpan
-import com.observeit.observedapp.order.assertOrderCancelledLog
-import com.observeit.observedapp.order.assertOrderCancelledSpan
-import com.observeit.observedapp.order.assertOrderErrorIncremented
-import com.observeit.observedapp.order.assertOrderNotFoundLog
-import com.observeit.observedapp.order.assertOrderNotFoundSpan
-import com.observeit.observedapp.order.assertStateTransitionIncremented
 import com.observeit.observedapp.order.domain.OrderState.CANCELLED
 import com.observeit.observedapp.order.domain.OrderState.CREATED
 import com.observeit.observedapp.order.domain.OrderState.RESERVED
