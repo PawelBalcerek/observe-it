@@ -11,10 +11,10 @@
     "test": "node --test scripts/*.test.mjs"
   },
   "devDependencies": {
-    "markdownlint-cli2": "^0.24.2",
+    "markdownlint-cli2": "^0.25.0",
     "mermaid": "^11.17.2",
     "vitepress": "^1.6.4",
-    "vitepress-mermaid-renderer": "^1.2.3",
-    "vitepress-plugin-llms": "^1.15.0"
+    "vitepress-mermaid-renderer": "^1.3.0",
+    "vitepress-plugin-llms": "^1.16.0"
   }
 }
