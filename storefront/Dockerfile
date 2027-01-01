@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM node:26.13.1-slim AS builder
+FROM node:26.15.1-slim AS builder
 
 ARG PNPM_VERSION=12.21.0
 ARG VITE_APP_VERSION=dev
@@ -17,7 +17,7 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm run build
 
-FROM nginx/nginx-unprivileged:1.31.10-alpine-slim AS runtime
+FROM nginx/nginx-unprivileged:1.31.11-alpine-slim AS runtime
 
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /workspace/storefront/dist /usr/share/nginx/html
