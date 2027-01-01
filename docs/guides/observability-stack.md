@@ -171,6 +171,8 @@ environment variables.
   extension hooks, and runtime configuration properties.
 - [Paketo OpenTelemetry Buildpack](https://paketo.io/docs/howto/java/#use-opentelemetry) — Buildpack specification for
   injecting the Java Agent layer into containerized Java applications.
+- [Paketo Health Checker Buildpack](https://github.com/paketo-buildpacks/health-checker) — Buildpack that layers the
+  native Tiny Health Checker (`thc`) binary at `/workspace/health-check` for distroless container probes.
 - [Spring Boot bootBuildImage OCI Packaging](https://docs.spring.io/spring-boot/gradle-plugin/packaging-oci-image.html)
   — Native Gradle tasks for building production-ready OCI images using Paketo builders.
 
@@ -204,6 +206,8 @@ environment variables:
 environment:
   - SPRING_MONGODB_URI=mongodb://mongodb:27017/observe_it
   - BPL_JVM_THREAD_COUNT=50
+  - THC_PATH=/actuator/health
+  - THC_PORT=8080
   - OTEL_JAVAAGENT_ENABLED=true
   - OTEL_SERVICE_NAME=observed-app
   - OTEL_RESOURCE_ATTRIBUTES=service.version=${OBSERVE_IT_IMAGE_TAG:-0.5.0},deployment.environment.name=local
@@ -222,12 +226,16 @@ environment:
   - OTEL_INSTRUMENTATION_LOGBACK_APPENDER_EXPERIMENTAL_LOG_ATTRIBUTES=true
 ```
 
-To prevent the agent from instrumenting transient healthcheck probes, both services execute health checks using a
-direct Java probe with the agent explicitly disabled:
+For container health checks inside distroless Paketo images,
+[`spring.gradle.kts`](https://github.com/PawelBalcerek/observe-it/blob/main/build-logic/conventions/src/main/kotlin/conventions/spring.gradle.kts)
+layers `docker.io/paketobuildpacks/health-checker` (`BP_HEALTH_CHECKER_ENABLED=true`), which installs the native
+Tiny Health Checker (`thc`) binary at `/workspace/health-check`. Both `observed-app` and `traffic-generator` configure
+`THC_PATH=/actuator/health` and their respective `THC_PORT` (`8080` / `8081`) in `environment` and invoke the binary
+directly:
 
 ```yaml
 healthcheck:
-  test: ["CMD", "/cnb/lifecycle/launcher", "--", "java", "-Dotel.javaagent.enabled=false", "-cp", "/workspace/BOOT-INF/classes:/workspace/BOOT-INF/lib/*", "com.observeit.observedapp.HealthCheck"]
+  test: ["CMD", "/workspace/health-check"]
   interval: 10s
   timeout: 5s
   retries: 12
@@ -235,9 +243,9 @@ healthcheck:
 ```
 
 > [!TIP]
-> Always disable the OpenTelemetry Java Agent (`-Dotel.javaagent.enabled=false`) when executing in-container JVM health
-> check probes. Attaching the agent to short-lived probe processes incurs substantial JVM startup overhead, inflates
-> CPU consumption, and pollutes your telemetry collector with spurious probe events.
+> Prefer a native health-check binary such as Paketo's `health-checker` (`thc`) over spawning a second JVM inside
+> distroless containers. It avoids per-probe JVM startup and cgroup memory overhead, stays decoupled from internal
+> Paketo JVM layer paths, and never triggers the OpenTelemetry Java Agent on probe invocations.
 
 For complete architectural details on zero-code bytecode instrumentation and the `opentelemetry-api` metrics boundary,
 see [ADR-0001: Zero-Code OpenTelemetry Java Agent and Logback OTLP Bridge](../adr/0001-zero-code-otel-javaagent-and-logback-bridge.md)
