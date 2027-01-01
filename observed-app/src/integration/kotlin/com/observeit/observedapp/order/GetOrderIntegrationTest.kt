@@ -4,10 +4,6 @@ import com.observeit.observedapp.IntegrationTest
 import com.observeit.observedapp.order.OrderFixtures.aCreateOrderRequest
 import com.observeit.observedapp.order.OrderFixtures.anOrderResponse
 import com.observeit.observedapp.order.api.OrderApiFixture
-import com.observeit.observedapp.order.assertOrderNotFoundLog
-import com.observeit.observedapp.order.assertOrderNotFoundSpan
-import com.observeit.observedapp.order.assertOrderRetrievedLog
-import com.observeit.observedapp.order.assertOrderRetrievedSpan
 import com.observeit.observedapp.test.LogCapture
 import com.observeit.observedapp.test.shouldBeNotFoundError
 import io.kotest.matchers.shouldBe
