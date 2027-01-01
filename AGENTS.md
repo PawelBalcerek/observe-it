@@ -22,9 +22,11 @@ relevant ADRs before designing or editing a feature; see [`docs/agents/domain.md
 ### Git, PRs & code review
 
 Follow the issue-first ticket lifecycle (`feat/`, `fix/`, or `retro/<ticket-slug>` branch, single Conventional Commit
-amended on review, PR linking `Closes #<n>`) in [`CONTRIBUTING.md`](CONTRIBUTING.md). Reviews check diffs against
-path-scoped [`CODING_STANDARDS.md`](CODING_STANDARDS.md). When adding or bumping any dependency, plugin, container
-image, or GitHub Action across any stack, query the live registry and pin the latest compatible stable release.
+amended on review, PR linking `Closes #<n>`) and the release procedure (agents may prepare version-bump PRs and run
+verification, while creating and pushing `v*` tags is human-only) in [`CONTRIBUTING.md`](CONTRIBUTING.md). Reviews
+check diffs against path-scoped [`CODING_STANDARDS.md`](CODING_STANDARDS.md). When adding or bumping any dependency,
+plugin, container image, or GitHub Action across any stack, query the live registry and pin the latest compatible
+stable release.
 
 ## Stack guides & verification
 
