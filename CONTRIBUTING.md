@@ -65,3 +65,65 @@ A retro is a ticket like any other: open a `retro: ...` issue, work on a `retro/
 (`.agents/skills/respond-to-pr-comments/`—never modify external Matt Pocock skills under `.agents/skills/`), a retro
 audits the whole codebase against every rule it touches and fixes each violation in the same commit; the PR description
 lists every finding and its fix.
+
+## Releasing
+
+Releases are cut from `main` by pushing an annotated SemVer tag (`vX.Y.Z`), which triggers
+`.github/workflows/release.yml` to validate, test, build multi-architecture container images, attest SLSA provenance,
+and publish a GitHub Release.
+
+### Human vs. AI agent boundaries
+
+- **AI agents** may prepare version-bump PRs, verify version alignment across files, and run local verification gates
+  (`make verify`, `make docs-build`).
+- **Human maintainers only** create and push release tags (`v*`). Agents must never tag or push a release autonomously.
+
+### 1. Pre-flight & version alignment
+
+Before cutting `vX.Y.Z`, ensure `main` is up to date, CI is green on `main`, and the target version `X.Y.Z` is set
+across the repository (either already bumped during milestone work or updated via a standard PR):
+
+- **CI-enforced (validated by `release.yml`)**:
+  - `build.gradle.kts` (`version = "X.Y.Z"`)
+  - `docker-compose.yml` (`OBSERVE_IT_IMAGE_TAG:-X.Y.Z` image tags for all four services—`observed-app`,
+    `traffic-generator`, `storefront`, `browser-traffic-generator`—and `OTEL_RESOURCE_ATTRIBUTES` `service.version`
+    defaults)
+- **Manually maintained**:
+  - `e2e/src/test/kotlin/com/observeit/e2e/config/E2eConfig.kt` (fallback default version)
+  - `docs/guides/observability-stack.md` (example version strings)
+
+`storefront/package.json` and `browser-traffic-generator/package.json` stay at `0.0.0`; container builds read the
+release version from `build.gradle.kts` (the root `Makefile` also passes it into the `storefront` build as
+`VITE_APP_VERSION`).
+
+### 2. Tag and push (human-only)
+
+```bash
+git checkout main
+git pull --ff-only
+git tag -a vX.Y.Z -m "Release vX.Y.Z"
+git push origin vX.Y.Z
+```
+
+### 3. Automated release pipeline
+
+Pushing `vX.Y.Z` runs `.github/workflows/release.yml` in four stages:
+
+1. **Validate tag**: confirms SemVer format, ancestry on `origin/main`, and exact version match against
+   `build.gradle.kts` and all four services in `docker-compose.yml`.
+2. **Quality gates**: runs `./gradlew check`, `make storefront-check`, `make browser-traffic-check`, and
+   `make docs-build`.
+3. **Build & verify native images**: builds `linux/amd64` and `linux/arm64` images via `make build`, runs
+   `docker compose up -d` and `make verify` on `amd64`, and pushes arch-specific tags to GHCR.
+4. **Merge, attest & publish**: merges multi-arch OCI indexes (`X.Y.Z`, `latest`, `sha-<short>`), publishes signed SLSA
+   build provenance attestations for all four images, and creates the GitHub Release with categorized notes configured
+   in `.github/release.yml`.
+
+### 4. Post-release verification & failure recovery
+
+- Confirm the `Release` workflow run succeeded, the GitHub Release notes look accurate, and the multi-arch images and
+  attestations are published in GHCR.
+- If `release.yml` fails **before** publishing the GitHub Release or final GHCR tags, fix the issue on `main` via a PR,
+  delete the failed tag locally and remotely (`git tag -d vX.Y.Z && git push origin :refs/tags/vX.Y.Z`), and re-tag the
+  updated `main`.
+- Never move or overwrite a tag for an already-published release; cut the next patch version (`vX.Y.(Z+1)`) instead.
