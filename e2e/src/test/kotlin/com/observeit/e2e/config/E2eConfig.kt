@@ -4,7 +4,7 @@ object E2eConfig {
     val imageTag: String =
         System.getenv("OBSERVE_IT_IMAGE_TAG")?.takeIf { it.isNotBlank() }
             ?: System.getProperty("observeIt.projectVersion")?.takeIf { it.isNotBlank() }
-            ?: "0.6.0"
+            ?: "0.6.1"
 
     const val OBSERVED_APP_BASE_URL: String = "http://localhost:8080"
     const val TRAFFIC_GENERATOR_BASE_URL: String = "http://localhost:8081"

@@ -152,7 +152,7 @@ services:
       - observe-it-net
 
   observed-app:
-    image: ${OBSERVE_IT_IMAGE_PREFIX:-ghcr.io/pawelbalcerek/observe-it}/observed-app:${OBSERVE_IT_IMAGE_TAG:-0.6.0}
+    image: ${OBSERVE_IT_IMAGE_PREFIX:-ghcr.io/pawelbalcerek/observe-it}/observed-app:${OBSERVE_IT_IMAGE_TAG:-0.6.1}
     container_name: observed-app
     pull_policy: ${OBSERVE_IT_PULL_POLICY:-missing}
     mem_limit: 512m
@@ -165,7 +165,7 @@ services:
       - THC_PORT=8080
       - OTEL_JAVAAGENT_ENABLED=true
       - OTEL_SERVICE_NAME=observed-app
-      - OTEL_RESOURCE_ATTRIBUTES=service.version=${OBSERVE_IT_IMAGE_TAG:-0.6.0},deployment.environment.name=local
+      - OTEL_RESOURCE_ATTRIBUTES=service.version=${OBSERVE_IT_IMAGE_TAG:-0.6.1},deployment.environment.name=local
       - OTEL_SEMCONV_STABILITY_OPT_IN=database
       - OTEL_INSTRUMENTATION_SPRING_DATA_ENABLED=false
       - OTEL_LOGS_EXPORTER=otlp
@@ -194,7 +194,7 @@ services:
       - observe-it-net
 
   traffic-generator:
-    image: ${OBSERVE_IT_IMAGE_PREFIX:-ghcr.io/pawelbalcerek/observe-it}/traffic-generator:${OBSERVE_IT_IMAGE_TAG:-0.6.0}
+    image: ${OBSERVE_IT_IMAGE_PREFIX:-ghcr.io/pawelbalcerek/observe-it}/traffic-generator:${OBSERVE_IT_IMAGE_TAG:-0.6.1}
     container_name: traffic-generator
     pull_policy: ${OBSERVE_IT_PULL_POLICY:-missing}
     mem_limit: 512m
@@ -208,7 +208,7 @@ services:
       - THC_PORT=8081
       - OTEL_JAVAAGENT_ENABLED=true
       - OTEL_SERVICE_NAME=traffic-generator
-      - OTEL_RESOURCE_ATTRIBUTES=service.version=${OBSERVE_IT_IMAGE_TAG:-0.6.0},deployment.environment.name=local
+      - OTEL_RESOURCE_ATTRIBUTES=service.version=${OBSERVE_IT_IMAGE_TAG:-0.6.1},deployment.environment.name=local
       - OTEL_LOGS_EXPORTER=otlp
       - OTEL_TRACES_EXPORTER=otlp
       - OTEL_BSP_SCHEDULE_DELAY=1000
@@ -235,7 +235,7 @@ services:
       - observe-it-net
 
   storefront:
-    image: ${OBSERVE_IT_IMAGE_PREFIX:-ghcr.io/pawelbalcerek/observe-it}/storefront:${OBSERVE_IT_IMAGE_TAG:-0.6.0}
+    image: ${OBSERVE_IT_IMAGE_PREFIX:-ghcr.io/pawelbalcerek/observe-it}/storefront:${OBSERVE_IT_IMAGE_TAG:-0.6.1}
     container_name: storefront
     pull_policy: ${OBSERVE_IT_PULL_POLICY:-missing}
     mem_limit: 64m
@@ -256,7 +256,7 @@ services:
       - observe-it-net
 
   browser-traffic-generator:
-    image: ${OBSERVE_IT_IMAGE_PREFIX:-ghcr.io/pawelbalcerek/observe-it}/browser-traffic-generator:${OBSERVE_IT_IMAGE_TAG:-0.6.0}
+    image: ${OBSERVE_IT_IMAGE_PREFIX:-ghcr.io/pawelbalcerek/observe-it}/browser-traffic-generator:${OBSERVE_IT_IMAGE_TAG:-0.6.1}
     container_name: browser-traffic-generator
     pull_policy: ${OBSERVE_IT_PULL_POLICY:-missing}
     mem_limit: 768m
