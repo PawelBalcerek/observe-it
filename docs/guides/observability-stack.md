@@ -231,7 +231,7 @@ environment:
   - THC_PORT=8080
   - OTEL_JAVAAGENT_ENABLED=true
   - OTEL_SERVICE_NAME=observed-app
-  - OTEL_RESOURCE_ATTRIBUTES=service.version=${OBSERVE_IT_IMAGE_TAG:-0.6.0},deployment.environment.name=local
+  - OTEL_RESOURCE_ATTRIBUTES=service.version=${OBSERVE_IT_IMAGE_TAG:-0.6.1},deployment.environment.name=local
   - OTEL_SEMCONV_STABILITY_OPT_IN=database
   - OTEL_INSTRUMENTATION_SPRING_DATA_ENABLED=false
   - OTEL_LOGS_EXPORTER=otlp
@@ -527,9 +527,9 @@ operations across all four service images (`observed-app`, `traffic-generator`, 
 Docker Compose supports variable parameterization for image coordinates and pull policies across all four service
 containers (`observed-app`, `traffic-generator`, `storefront`, and `browser-traffic-generator`):
 
-- `image: ${OBSERVE_IT_IMAGE_PREFIX:-ghcr.io/pawelbalcerek/observe-it}/<service>:${OBSERVE_IT_IMAGE_TAG:-0.6.0}`
+- `image: ${OBSERVE_IT_IMAGE_PREFIX:-ghcr.io/pawelbalcerek/observe-it}/<service>:${OBSERVE_IT_IMAGE_TAG:-0.6.1}`
 - `pull_policy: ${OBSERVE_IT_PULL_POLICY:-missing}`
-- `OTEL_RESOURCE_ATTRIBUTES: service.version=${OBSERVE_IT_IMAGE_TAG:-0.6.0},deployment.environment.name=local` (and
+- `OTEL_RESOURCE_ATTRIBUTES: service.version=${OBSERVE_IT_IMAGE_TAG:-0.6.1},deployment.environment.name=local` (and
   `VITE_APP_VERSION=${OBSERVE_IT_IMAGE_TAG}` baked into the **Storefront** bundle at build time)
 
 This dual-mode design enables three core development workflows:
@@ -537,8 +537,8 @@ This dual-mode design enables three core development workflows:
 1. **Pre-built GHCR images (Zero-build evaluation)**: Running `docker compose up -d` pulls multi-architecture
    (`linux/amd64` and `linux/arm64`) OCI container images from GitHub Container Registry out of the box when no local
    image exists (`pull_policy: missing`).
-2. **Local source builds (`make build` / `make up`)**: Running `make build` tags both `observe-it/<service>:0.6.0` and
-   `ghcr.io/pawelbalcerek/observe-it/<service>:0.6.0` into the local Docker daemon for all four services. Subsequent
+2. **Local source builds (`make build` / `make up`)**: Running `make build` tags both `observe-it/<service>:0.6.1` and
+   `ghcr.io/pawelbalcerek/observe-it/<service>:0.6.1` into the local Docker daemon for all four services. Subsequent
    `docker compose up -d` commands use the locally built images without network requests.
 3. **Strict offline / CI verification**: Passing `OBSERVE_IT_PULL_POLICY=never` ensures pull request and branch builds
    strictly verify locally built container images and fail fast if images are missing.
